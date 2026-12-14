@@ -39,6 +39,7 @@ BallouBot is a modular Discord bot built with **.NET 10**, **Discord.Net 3.20.2*
 | Fact Check | `factcheck` | `/factcheck` | AI-powered fact-checking of watched users |
 | Help | `help` | `/balloubot help` | Lists all modules and commands |
 | Error Notify | `errornotify` | `/balloubot errornotify @user` | DMs admins on bot errors |
+| Wowhead | `wowhead` | `/wowhead` | Expands `[bracketed]` names (items, quests, NPCs, spells, etc.) into WoW: Forever tooltips in a configured channel |
 
 ## Conventions
 - Always use **scoped DbContext** from event handlers (`using var scope = context.Services.CreateScope()`)

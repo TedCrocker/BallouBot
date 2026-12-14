@@ -54,4 +54,9 @@ public class GuildSettings
     /// Navigation property: Fact Check module configuration for this guild.
     /// </summary>
     public FactCheckConfig? FactCheckConfig { get; set; }
+
+    /// <summary>
+    /// Navigation property: Wowhead link-expansion configuration for this guild.
+    /// </summary>
+    public WowheadConfig? WowheadConfig { get; set; }
 }

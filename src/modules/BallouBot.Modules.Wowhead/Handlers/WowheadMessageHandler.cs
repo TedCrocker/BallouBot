@@ -1,0 +1,143 @@
+using BallouBot.Core;
+using BallouBot.Data;
+using BallouBot.Modules.Wowhead.Models;
+using BallouBot.Modules.Wowhead.Services;
+using Discord;
+using Discord.WebSocket;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
+namespace BallouBot.Modules.Wowhead.Handlers;
+
+/// <summary>
+/// Handles incoming messages, expanding [bracketed] item/quest names into Wowhead
+/// tooltip embeds when posted in a guild's configured channel.
+/// </summary>
+public class WowheadMessageHandler
+{
+    private readonly IModuleContext _context;
+    private readonly WowheadService _service;
+    private readonly ILogger<WowheadMessageHandler> _logger;
+
+    private const int MaxLookupsPerMessage = 3;
+    private const int MaxDescriptionLength = 2048;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="WowheadMessageHandler"/> class.
+    /// </summary>
+    public WowheadMessageHandler(IModuleContext context, WowheadService service)
+    {
+        _context = context;
+        _service = service;
+        _logger = context.GetLogger<WowheadMessageHandler>();
+    }
+
+    /// <summary>
+    /// Handles the MessageReceived event for the Wowhead module.
+    /// </summary>
+    public async Task HandleMessageReceivedAsync(SocketMessage message)
+    {
+        try
+        {
+            if (message.Author.IsBot)
+            {
+                return;
+            }
+
+            if (message.Channel is not SocketGuildChannel guildChannel)
+            {
+                return;
+            }
+
+            using var scope = _context.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<BotDbContext>();
+
+            var config = await db.WowheadConfigs
+                .AsNoTracking()
+                .FirstOrDefaultAsync(c => c.GuildId == guildChannel.Guild.Id);
+
+            if (config is null || !config.IsEnabled || config.ChannelId != guildChannel.Id)
+            {
+                return;
+            }
+
+            var queries = WowheadService.ExtractBracketQueries(message.Content);
+            if (queries.Count == 0)
+            {
+                return;
+            }
+
+            var lookups = queries
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Take(MaxLookupsPerMessage);
+
+            foreach (var query in lookups)
+            {
+                var entity = await _service.LookupAsync(query);
+                if (entity is null)
+                {
+                    _logger.LogDebug("No Wowhead item/quest match found for '{Query}'.", query);
+                    continue;
+                }
+
+                await message.Channel.SendMessageAsync(embed: BuildEmbed(entity));
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error handling message in Wowhead module.");
+        }
+    }
+
+    /// <summary>
+    /// Builds a Discord embed representing a Wowhead item/quest tooltip.
+    /// </summary>
+    internal static Embed BuildEmbed(WowheadEntity entity)
+    {
+        var description = entity.TooltipText;
+        if (description.Length > MaxDescriptionLength)
+        {
+            description = description[..(MaxDescriptionLength - 1)] + "…";
+        }
+
+        var builder = new EmbedBuilder()
+            .WithTitle(string.IsNullOrWhiteSpace(entity.Name) ? "Wowhead" : entity.Name)
+            .WithColor(QualityColor(entity.Quality))
+            .WithFooter("Powered by Wowhead");
+
+        if (!string.IsNullOrEmpty(entity.Url))
+        {
+            builder.WithUrl(entity.Url);
+        }
+
+        if (!string.IsNullOrEmpty(entity.IconUrl))
+        {
+            builder.WithThumbnailUrl(entity.IconUrl);
+        }
+
+        if (description.Length > 0)
+        {
+            builder.WithDescription(description);
+        }
+
+        return builder.Build();
+    }
+
+    /// <summary>
+    /// Maps a Wowhead quality index to its associated Discord colour.
+    /// Quests (and other non-item entities) fall back to a gold colour.
+    /// </summary>
+    internal static Color QualityColor(int? quality) => quality switch
+    {
+        0 => new Color(0x9D9D9D), // Poor
+        1 => new Color(0xFFFFFF), // Common
+        2 => new Color(0x1EFF00), // Uncommon
+        3 => new Color(0x0070DD), // Rare
+        4 => new Color(0xA335EE), // Epic
+        5 => new Color(0xFF8000), // Legendary
+        6 => new Color(0xE6CC80), // Artifact
+        7 => new Color(0x00CCFF), // Heirloom
+        _ => new Color(0xFFC90F), // Quests / default (gold)
+    };
+}

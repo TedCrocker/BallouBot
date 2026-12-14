@@ -15,7 +15,7 @@ namespace BallouBot.Data.Migrations
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
-            modelBuilder.HasAnnotation("ProductVersion", "10.0.7");
+            modelBuilder.HasAnnotation("ProductVersion", "10.0.16");
 
             modelBuilder.Entity("BallouBot.Core.Entities.ErrorNotifySubscription", b =>
                 {
@@ -338,6 +338,37 @@ namespace BallouBot.Data.Migrations
                     b.ToTable("WelcomeConfigs");
                 });
 
+            modelBuilder.Entity("BallouBot.Core.Entities.WowheadConfig", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<ulong>("ChannelId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<ulong>("GuildId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(true);
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GuildId")
+                        .IsUnique();
+
+                    b.ToTable("WowheadConfigs");
+                });
+
             modelBuilder.Entity("BallouBot.Core.Entities.FactCheckConfig", b =>
                 {
                     b.HasOne("BallouBot.Core.Entities.GuildSettings", "GuildSettings")
@@ -410,6 +441,18 @@ namespace BallouBot.Data.Migrations
                     b.Navigation("GuildSettings");
                 });
 
+            modelBuilder.Entity("BallouBot.Core.Entities.WowheadConfig", b =>
+                {
+                    b.HasOne("BallouBot.Core.Entities.GuildSettings", "GuildSettings")
+                        .WithOne("WowheadConfig")
+                        .HasForeignKey("BallouBot.Core.Entities.WowheadConfig", "GuildId")
+                        .HasPrincipalKey("BallouBot.Core.Entities.GuildSettings", "GuildId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("GuildSettings");
+                });
+
             modelBuilder.Entity("BallouBot.Core.Entities.FactCheckConfig", b =>
                 {
                     b.Navigation("WatchedUsers");
@@ -424,6 +467,8 @@ namespace BallouBot.Data.Migrations
                     b.Navigation("RichardConfig");
 
                     b.Navigation("WelcomeConfig");
+
+                    b.Navigation("WowheadConfig");
                 });
 
             modelBuilder.Entity("BallouBot.Core.Entities.RichardConfig", b =>

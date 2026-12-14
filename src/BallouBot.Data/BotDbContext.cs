@@ -50,6 +50,11 @@ public class BotDbContext : DbContext
     public DbSet<ErrorNotifySubscription> ErrorNotifySubscriptions => Set<ErrorNotifySubscription>();
 
     /// <summary>
+    /// Gets or sets the Wowhead link-expansion configuration table.
+    /// </summary>
+    public DbSet<WowheadConfig> WowheadConfigs => Set<WowheadConfig>();
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="BotDbContext"/> class.
     /// </summary>
     /// <param name="options">The database context options.</param>
@@ -266,6 +271,27 @@ public class BotDbContext : DbContext
 
             entity.Property(e => e.UserId)
                 .IsRequired();
+        });
+
+        modelBuilder.Entity<WowheadConfig>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => e.GuildId).IsUnique();
+
+            entity.Property(e => e.GuildId)
+                .IsRequired();
+
+            entity.Property(e => e.ChannelId)
+                .IsRequired();
+
+            entity.Property(e => e.IsEnabled)
+                .HasDefaultValue(true);
+
+            entity.HasOne(e => e.GuildSettings)
+                .WithOne(g => g.WowheadConfig)
+                .HasForeignKey<WowheadConfig>(w => w.GuildId)
+                .HasPrincipalKey<GuildSettings>(g => g.GuildId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
     }
 }

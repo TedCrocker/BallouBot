@@ -13,6 +13,7 @@ COPY src/modules/BallouBot.Modules.Gif/BallouBot.Modules.Gif.csproj src/modules/
 COPY src/modules/BallouBot.Modules.FactCheck/BallouBot.Modules.FactCheck.csproj src/modules/BallouBot.Modules.FactCheck/
 COPY src/modules/BallouBot.Modules.Help/BallouBot.Modules.Help.csproj src/modules/BallouBot.Modules.Help/
 COPY src/modules/BallouBot.Modules.ErrorNotify/BallouBot.Modules.ErrorNotify.csproj src/modules/BallouBot.Modules.ErrorNotify/
+COPY src/modules/BallouBot.Modules.Wowhead/BallouBot.Modules.Wowhead.csproj src/modules/BallouBot.Modules.Wowhead/
 
 # Restore dependencies (Host project pulls in all src dependencies)
 RUN dotnet restore src/BallouBot.Host/BallouBot.Host.csproj

@@ -6,6 +6,7 @@
   </Folder>
   <Folder Name="/src/modules/">
     <Project Path="src/modules/BallouBot.Modules.ErrorNotify/BallouBot.Modules.ErrorNotify.csproj" />
+    <Project Path="src/modules/BallouBot.Modules.Wowhead/BallouBot.Modules.Wowhead.csproj" />
     <Project Path="src/modules/BallouBot.Modules.FactCheck/BallouBot.Modules.FactCheck.csproj" />
     <Project Path="src/modules/BallouBot.Modules.Gif/BallouBot.Modules.Gif.csproj" />
     <Project Path="src/modules/BallouBot.Modules.Help/BallouBot.Modules.Help.csproj" />
@@ -18,6 +19,7 @@
     <Project Path="tests/BallouBot.Host.Tests/BallouBot.Host.Tests.csproj" />
     <Project Path="tests/BallouBot.IntegrationTests/BallouBot.IntegrationTests.csproj" />
     <Project Path="tests/BallouBot.Modules.ErrorNotify.Tests/BallouBot.Modules.ErrorNotify.Tests.csproj" />
+    <Project Path="tests/BallouBot.Modules.Wowhead.Tests/BallouBot.Modules.Wowhead.Tests.csproj" />
     <Project Path="tests/BallouBot.Modules.FactCheck.Tests/BallouBot.Modules.FactCheck.Tests.csproj" />
     <Project Path="tests/BallouBot.Modules.Gif.Tests/BallouBot.Modules.Gif.Tests.csproj" />
     <Project Path="tests/BallouBot.Modules.Help.Tests/BallouBot.Modules.Help.Tests.csproj" />
