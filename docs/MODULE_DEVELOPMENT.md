@@ -43,8 +43,8 @@ Edit the `.csproj` file:
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Discord.Net" Version="3.19.1" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.0" />
+    <PackageReference Include="Discord.Net" Version="3.20.2" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.16" />
   </ItemGroup>
 
   <ItemGroup>
@@ -272,9 +272,9 @@ dotnet new classlib -n BallouBot.Modules.MyModule.Tests --framework net10.0
 Add references:
 
 ```xml
-<PackageReference Include="TUnit" Version="1.22.6" />
-<PackageReference Include="Moq" Version="4.20.72" />
-<PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" Version="10.0.0" />
+<PackageReference Include="TUnit" Version="1.92.1" />
+<PackageReference Include="Moq" Version="4.21.0" />
+<PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" Version="10.0.16" />
 
 <ProjectReference Include="..\..\src\BallouBot.Core\BallouBot.Core.csproj" />
 <ProjectReference Include="..\..\src\BallouBot.Data\BallouBot.Data.csproj" />

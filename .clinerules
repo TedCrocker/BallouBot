@@ -1,7 +1,7 @@
 # BallouBot — Cline Rules
 
 ## Project Overview
-BallouBot is a modular Discord bot built with **.NET 10**, **Discord.Net 3.19.1**, **EF Core 10** with **SQLite**, and **Serilog** for logging. It runs as a .NET Worker Service (`IHostedService`).
+BallouBot is a modular Discord bot built with **.NET 10**, **Discord.Net 3.20.2**, **EF Core 10** with **SQLite**, and **Serilog** for logging. It runs as a .NET Worker Service (`IHostedService`).
 
 ## Architecture
 
@@ -24,7 +24,7 @@ BallouBot is a modular Discord bot built with **.NET 10**, **Discord.Net 3.19.1*
 - Migrations: `dotnet ef migrations add <Name> --project src/BallouBot.Data/BallouBot.Data.csproj --startup-project src/BallouBot.Host/BallouBot.Host.csproj`
 
 ### Testing
-- Test framework: **TUnit** (v1.22.6) — uses `[Test]` attribute and `await Assert.That(...)` syntax
+- Test framework: **TUnit** (v1.92.1) — uses `[Test]` attribute and `await Assert.That(...)` syntax
 - DB tests use `Microsoft.EntityFrameworkCore.InMemory`
 - Test projects live in `tests/BallouBot.Modules.*.Tests/`
 - Test csproj needs `<OutputType>Exe</OutputType>` for TUnit
