@@ -50,6 +50,14 @@ public class WowheadMessageHandler
                 return;
             }
 
+            // Only act when the message actually contains [bracketed] lookups, so ordinary
+            // messages never trigger a config/log check.
+            var queries = WowheadService.ExtractBracketQueries(message.Content);
+            if (queries.Count == 0)
+            {
+                return;
+            }
+
             using var scope = _context.Services.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<BotDbContext>();
 
@@ -57,14 +65,21 @@ public class WowheadMessageHandler
                 .AsNoTracking()
                 .FirstOrDefaultAsync(c => c.GuildId == guildChannel.Guild.Id);
 
-            if (config is null || !config.IsEnabled || config.ChannelId != guildChannel.Id)
+            if (config is null)
             {
+                _logger.LogWarning("Wowhead: [bracketed] lookup in guild {GuildId} but the module has no config (run /wowhead channel).", guildChannel.Guild.Id);
                 return;
             }
 
-            var queries = WowheadService.ExtractBracketQueries(message.Content);
-            if (queries.Count == 0)
+            if (!config.IsEnabled)
             {
+                _logger.LogWarning("Wowhead: [bracketed] lookup in guild {GuildId} but the module is disabled.", guildChannel.Guild.Id);
+                return;
+            }
+
+            if (config.ChannelId != guildChannel.Id)
+            {
+                _logger.LogWarning("Wowhead: [bracketed] lookup in channel {ChannelId}, but the configured channel is {ConfiguredChannelId}.", guildChannel.Id, config.ChannelId);
                 return;
             }
 
@@ -77,11 +92,12 @@ public class WowheadMessageHandler
                 var entity = await _service.LookupAsync(query);
                 if (entity is null)
                 {
-                    _logger.LogDebug("No Wowhead item/quest match found for '{Query}'.", query);
+                    _logger.LogInformation("Wowhead: no match found for '{Query}'.", query);
                     continue;
                 }
 
                 await message.Channel.SendMessageAsync(embed: BuildEmbed(entity));
+                _logger.LogInformation("Wowhead: posted tooltip for '{Name}' ({Type}/{Id}).", entity.Name, entity.Type, entity.Id);
             }
         }
         catch (Exception ex)
