@@ -3,6 +3,7 @@ using BallouBot.Data;
 using BallouBot.Modules.Wowhead.Models;
 using BallouBot.Modules.Wowhead.Services;
 using Discord;
+using Discord.Webhook;
 using Discord.WebSocket;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -96,13 +97,44 @@ public class WowheadMessageHandler
                     continue;
                 }
 
-                await message.Channel.SendMessageAsync(embed: BuildEmbed(entity));
-                _logger.LogInformation("Wowhead: posted tooltip for '{Name}' ({Type}/{Id}).", entity.Name, entity.Type, entity.Id);
+                var embed = BuildEmbed(entity);
+
+                if (!string.IsNullOrEmpty(config.WebhookUrl))
+                {
+                    if (await SendViaWebhookAsync(config.WebhookUrl, embed, entity))
+                    {
+                        _logger.LogInformation("Wowhead: posted tooltip for '{Name}' ({Type}/{Id}) via webhook.", entity.Name, entity.Type, entity.Id);
+                    }
+                }
+                else
+                {
+                    await message.Channel.SendMessageAsync(embed: embed);
+                    _logger.LogInformation("Wowhead: posted tooltip for '{Name}' ({Type}/{Id}).", entity.Name, entity.Type, entity.Id);
+                }
             }
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error handling message in Wowhead module.");
+        }
+    }
+
+    /// <summary>
+    /// Sends a tooltip embed via a Discord webhook. Used for channels linked to WoW guild chat,
+    /// where the bot token is blocked but webhooks are allowed.
+    /// </summary>
+    private async Task<bool> SendViaWebhookAsync(string webhookUrl, Embed embed, WowheadEntity entity)
+    {
+        try
+        {
+            using var webhook = new DiscordWebhookClient(webhookUrl);
+            await webhook.SendMessageAsync(embeds: [embed]);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Wowhead: failed to send tooltip for '{Name}' via webhook.", entity.Name);
+            return false;
         }
     }
 

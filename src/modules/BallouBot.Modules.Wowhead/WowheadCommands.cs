@@ -56,7 +56,12 @@ public class WowheadCommands
                     .WithName("lookup")
                     .WithDescription("Manually look up a Wowhead entity by name.")
                     .WithType(ApplicationCommandOptionType.SubCommand)
-                    .AddOption("name", ApplicationCommandOptionType.String, "The item or quest name to look up.", isRequired: true));
+                    .AddOption("name", ApplicationCommandOptionType.String, "The item or quest name to look up.", isRequired: true))
+                .AddOption(new SlashCommandOptionBuilder()
+                    .WithName("webhook")
+                    .WithDescription("Set a webhook URL to post tooltips to (for WoW guild-chat-linked channels). Use \"clear\" to remove.")
+                    .WithType(ApplicationCommandOptionType.SubCommand)
+                    .AddOption("url", ApplicationCommandOptionType.String, "The Discord webhook URL.", isRequired: true));
 
             var builtCommand = command.Build();
             foreach (var guild in _context.Client.Guilds)
@@ -99,6 +104,9 @@ public class WowheadCommands
                     break;
                 case "lookup":
                     await HandleLookupAsync(command, subCommand);
+                    break;
+                case "webhook":
+                    await HandleWebhookAsync(command, subCommand);
                     break;
                 default:
                     await command.RespondAsync("Unknown subcommand.", ephemeral: true);
@@ -175,11 +183,13 @@ public class WowheadCommands
 
         var statusEmoji = config.IsEnabled ? "✅" : "❌";
         var channelMention = config.ChannelId != 0 ? $"<#{config.ChannelId}>" : "Not set";
+        var webhookStatus = string.IsNullOrEmpty(config.WebhookUrl) ? "Not set (bot token)" : "✅ Configured";
 
         await command.RespondAsync(
             $"**Wowhead Link Expansion — Status**\n" +
             $"Status: {statusEmoji} {(config.IsEnabled ? "Enabled" : "Disabled")}\n" +
-            $"Channel: {channelMention}",
+            $"Channel: {channelMention}\n" +
+            $"Webhook: {webhookStatus}",
             ephemeral: true);
     }
 
@@ -197,6 +207,60 @@ public class WowheadCommands
         }
 
         await command.FollowupAsync(embed: WowheadMessageHandler.BuildEmbed(entity), ephemeral: true);
+    }
+
+    private async Task HandleWebhookAsync(SocketSlashCommand command, SocketSlashCommandDataOption subCommand)
+    {
+        var url = ((string)subCommand.Options.First().Value).Trim();
+
+        using var scope = _context.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<BotDbContext>();
+        var guildId = command.GuildId!.Value;
+
+        var config = await GetOrCreateConfigAsync(db, guildId);
+
+        if (url.Equals("clear", StringComparison.OrdinalIgnoreCase)
+            || url.Equals("none", StringComparison.OrdinalIgnoreCase)
+            || url.Equals("remove", StringComparison.OrdinalIgnoreCase))
+        {
+            config.WebhookUrl = null;
+            config.UpdatedAt = DateTime.UtcNow;
+            await db.SaveChangesAsync();
+            await command.RespondAsync("✅ Webhook cleared. Tooltips will be sent normally again.", ephemeral: true);
+            return;
+        }
+
+        if (url.Length > 500)
+        {
+            await command.RespondAsync("Webhook URL is too long (max 500 characters).", ephemeral: true);
+            return;
+        }
+
+        if (!IsValidWebhookUrl(url))
+        {
+            await command.RespondAsync("That doesn't look like a Discord webhook URL. It should start with `https://discord.com/api/webhooks/`.", ephemeral: true);
+            return;
+        }
+
+        config.WebhookUrl = url;
+        config.UpdatedAt = DateTime.UtcNow;
+        await db.SaveChangesAsync();
+
+        await command.RespondAsync("✅ Webhook set. Tooltips will now post through the webhook (works in WoW guild-chat-linked channels).", ephemeral: true);
+    }
+
+    /// <summary>
+    /// Returns true when the supplied URL is a Discord webhook URL.
+    /// </summary>
+    internal static bool IsValidWebhookUrl(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            return false;
+        }
+
+        return url.StartsWith("https://discord.com/api/webhooks/", StringComparison.OrdinalIgnoreCase)
+            || url.StartsWith("https://discordapp.com/api/webhooks/", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>

@@ -64,6 +64,29 @@ public class WowheadConfigTests
         await Assert.That(config.GuildId).IsEqualTo((ulong)0);
         await Assert.That(config.ChannelId).IsEqualTo((ulong)0);
         await Assert.That(config.IsEnabled).IsTrue();
+        await Assert.That(config.WebhookUrl).IsNull();
+    }
+}
+
+/// <summary>
+/// Tests for Wowhead webhook URL validation.
+/// </summary>
+public class WowheadWebhookTests
+{
+    [Test]
+    public async Task IsValidWebhookUrl_AcceptsDiscordWebhookUrls()
+    {
+        await Assert.That(WowheadCommands.IsValidWebhookUrl("https://discord.com/api/webhooks/123/abc")).IsTrue();
+        await Assert.That(WowheadCommands.IsValidWebhookUrl("https://discordapp.com/api/webhooks/123/abc")).IsTrue();
+    }
+
+    [Test]
+    public async Task IsValidWebhookUrl_RejectsInvalidUrls()
+    {
+        await Assert.That(WowheadCommands.IsValidWebhookUrl("https://example.com/api/webhooks/123/abc")).IsFalse();
+        await Assert.That(WowheadCommands.IsValidWebhookUrl("not a url")).IsFalse();
+        await Assert.That(WowheadCommands.IsValidWebhookUrl("")).IsFalse();
+        await Assert.That(WowheadCommands.IsValidWebhookUrl(null)).IsFalse();
     }
 }
 

@@ -27,6 +27,13 @@ public class WowheadConfig
     public bool IsEnabled { get; set; } = true;
 
     /// <summary>
+    /// Gets or sets an optional Discord webhook URL used to post tooltips.
+    /// When set, replies are sent via this webhook so they also work in channels
+    /// linked to World of Warcraft guild chat (where the bot token is blocked).
+    /// </summary>
+    public string? WebhookUrl { get; set; }
+
+    /// <summary>
     /// Gets or sets when this record was created.
     /// </summary>
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;

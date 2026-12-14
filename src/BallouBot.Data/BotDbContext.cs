@@ -287,6 +287,9 @@ public class BotDbContext : DbContext
             entity.Property(e => e.IsEnabled)
                 .HasDefaultValue(true);
 
+            entity.Property(e => e.WebhookUrl)
+                .HasMaxLength(500);
+
             entity.HasOne(e => e.GuildSettings)
                 .WithOne(g => g.WowheadConfig)
                 .HasForeignKey<WowheadConfig>(w => w.GuildId)
