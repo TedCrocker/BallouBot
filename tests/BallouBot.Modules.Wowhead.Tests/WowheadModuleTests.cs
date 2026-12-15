@@ -169,6 +169,22 @@ public class WowheadEmbedTests
     }
 
     [Test]
+    public async Task FormatTooltip_MergesSpeedAndDps()
+    {
+        var entity = new WowheadEntity { Name = "X", TooltipText = "Speed 3.00\n(20.50 damage per second)" };
+        var text = WowheadMessageHandler.FormatTooltipForDiscord(entity);
+        await Assert.That(text).Contains("Speed 3.00 (20.50 damage per second)");
+    }
+
+    [Test]
+    public async Task FormatTooltip_FormatsDroppedByWithChance()
+    {
+        var entity = new WowheadEntity { Name = "X", TooltipText = "Dropped by: Deathless Marrow\nDrop Chance: 27.74%" };
+        var text = WowheadMessageHandler.FormatTooltipForDiscord(entity);
+        await Assert.That(text).Contains("Dropped By: Deathless Marrow (27.74%)");
+    }
+
+    [Test]
     public async Task QualityColor_ReturnsExpectedColors()
     {
         await Assert.That(WowheadMessageHandler.QualityColor(0).RawValue).IsEqualTo((uint)0x9D9D9D);

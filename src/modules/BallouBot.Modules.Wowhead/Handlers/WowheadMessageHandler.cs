@@ -169,8 +169,8 @@ public class WowheadMessageHandler
 
     /// <summary>
     /// Formats a Wowhead tooltip into a compact Discord code block.
-    /// Removes lines you asked to hide (item name duplicate, durability, sell price,
-    /// "Powered by Wowhead") and ANSI-colors item level (yellow) and equip effects (green).
+    /// Removes hidden lines, merges related lines (speed + dps, drop source + chance),
+    /// and ANSI-colors item level (yellow) and equip effects (green).
     /// </summary>
     internal static string FormatTooltipForDiscord(WowheadEntity entity)
     {
@@ -180,45 +180,68 @@ public class WowheadMessageHandler
             return string.Empty;
         }
 
-        var lines = rawText.Split('\n');
-        var result = new List<string>();
+        var lines = rawText.Split('\n')
+            .Select(static l => l.Trim())
+            .Where(static l => l.Length > 0)
+            .ToList();
 
-        foreach (var rawLine in lines)
+        // Remove hidden lines.
+        var filtered = new List<string>();
+        foreach (var line in lines)
         {
-            var line = rawLine.Trim();
-            if (line.Length == 0)
+            if (line.Equals(entity.Name, StringComparison.OrdinalIgnoreCase)) continue;
+            if (line.StartsWith("Durability ", StringComparison.OrdinalIgnoreCase)) continue;
+            if (line.StartsWith("Sell Price:", StringComparison.OrdinalIgnoreCase)) continue;
+            if (line.Equals("Powered by Wowhead", StringComparison.OrdinalIgnoreCase)) continue;
+            filtered.Add(line);
+        }
+
+        // Merge related lines.
+        var merged = new List<string>();
+        for (var i = 0; i < filtered.Count; i++)
+        {
+            var line = filtered[i];
+            var hasNext = i + 1 < filtered.Count;
+            var next = hasNext ? filtered[i + 1] : string.Empty;
+
+            // "Speed X" + "(Y damage per second)" -> "Speed X (Y damage per second)".
+            if (hasNext
+                && line.StartsWith("Speed ", StringComparison.OrdinalIgnoreCase)
+                && IsDpsLine(next))
             {
+                merged.Add(line + " " + next);
+                i++;
                 continue;
             }
 
-            // Remove lines you asked to hide
-            if (line.Equals(entity.Name, StringComparison.OrdinalIgnoreCase))
+            // "Dropped by: X" + "Drop Chance: Y%" -> "Dropped By: X (Y%)".
+            if (hasNext
+                && line.StartsWith("Dropped by:", StringComparison.OrdinalIgnoreCase)
+                && next.StartsWith("Drop Chance:", StringComparison.OrdinalIgnoreCase))
             {
-                continue;
-            }
-            if (line.StartsWith("Durability ", StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-            if (line.StartsWith("Sell Price:", StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-            if (line.Equals("Powered by Wowhead", StringComparison.OrdinalIgnoreCase))
-            {
+                var source = line["Dropped by:".Length..].Trim();
+                var chance = next["Drop Chance:".Length..].Trim();
+                merged.Add("Dropped By: " + source + " (" + chance + ")");
+                i++;
                 continue;
             }
 
-            // ANSI color: item level = yellow, equip/effects = green
+            merged.Add(line);
+        }
+
+        // ANSI color: item level = yellow, equip/effects = green.
+        var result = new List<string>();
+        foreach (var line in merged)
+        {
             if (line.StartsWith("Item Level ", StringComparison.OrdinalIgnoreCase))
             {
-                result.Add($"\u001b[33m{line}\u001b[0m");
+                result.Add("\u001b[33m" + line + "\u001b[0m");
             }
             else if (line.StartsWith("Equip: ", StringComparison.OrdinalIgnoreCase)
                      || line.StartsWith("Use: ", StringComparison.OrdinalIgnoreCase)
                      || line.StartsWith("Chance on hit: ", StringComparison.OrdinalIgnoreCase))
             {
-                result.Add($"\u001b[32m{line}\u001b[0m");
+                result.Add("\u001b[32m" + line + "\u001b[0m");
             }
             else
             {
@@ -227,12 +250,22 @@ public class WowheadMessageHandler
         }
 
         var formatted = string.Join("\n", result);
-        var wrapperOverhead = 14; // ```ansi\n + \n```
+        var wrapperOverhead = 14;
         if (formatted.Length > MaxDescriptionLength - wrapperOverhead)
         {
             formatted = formatted[..(MaxDescriptionLength - wrapperOverhead - 1)] + "…";
         }
         return "```ansi\n" + formatted + "\n```";
+    }
+
+    /// <summary>
+    /// Returns true when a line looks like a DPS summary, e.g. "(27.12 damage per second)".
+    /// </summary>
+    private static bool IsDpsLine(string line)
+    {
+        return line.StartsWith('(')
+            && line.EndsWith(')')
+            && line.Contains("damage per second", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
