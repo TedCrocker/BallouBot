@@ -147,8 +147,7 @@ public class WowheadMessageHandler
 
         var builder = new EmbedBuilder()
             .WithTitle(string.IsNullOrWhiteSpace(entity.Name) ? "Wowhead" : entity.Name)
-            .WithColor(QualityColor(entity.Quality))
-            .WithFooter("Powered by Wowhead");
+            .WithColor(QualityColor(entity.Quality));
 
         if (!string.IsNullOrEmpty(entity.Url))
         {
