@@ -86,6 +86,17 @@ public class WowheadServiceTests
     }
 
     [Test]
+    public async Task ConvertTooltipHtmlToText_SeparatesTextBeforeTable()
+    {
+        var html = "Binds when equipped<table width=\"100%\"><tr><td>Two-Hand</td><th>Staff</th></tr></table>";
+        var text = WowheadService.ConvertTooltipHtmlToText(html);
+
+        await Assert.That(text).Contains("Binds when equipped");
+        await Assert.That(text).Contains("Two-Hand Staff");
+        await Assert.That(text.Contains("equippedTwo-Hand")).IsFalse();
+    }
+
+    [Test]
     public async Task LookupAsync_ResolvesItemFromSearchAndTooltip()
     {
         var service = CreateService(new StubHttpMessageHandler());

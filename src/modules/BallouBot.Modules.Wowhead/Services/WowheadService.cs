@@ -178,6 +178,9 @@ public class WowheadService
         }
 
         var text = Regex.Replace(html, @"<br\s*/?>", "\n", RegexOptions.IgnoreCase);
+        // Opening table/row tags begin a new line, so text directly before a table
+        // (e.g. "Binds when equipped") isn't glued to the first cell ("Two-Hand Staff").
+        text = Regex.Replace(text, @"<(table|tr)\b[^>]*>", "\n", RegexOptions.IgnoreCase);
         text = Regex.Replace(text, @"</(tr|table|p|div|li)>", "\n", RegexOptions.IgnoreCase);
         text = Regex.Replace(text, @"</(td|th)>", " ", RegexOptions.IgnoreCase);
         text = Regex.Replace(text, @"<!--.*?-->", string.Empty, RegexOptions.Singleline);
