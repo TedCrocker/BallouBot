@@ -143,11 +143,7 @@ public class WowheadMessageHandler
     /// </summary>
     internal static Embed BuildEmbed(WowheadEntity entity)
     {
-        var description = entity.TooltipText;
-        if (description.Length > MaxDescriptionLength)
-        {
-            description = description[..(MaxDescriptionLength - 1)] + "…";
-        }
+        var description = FormatTooltipForDiscord(entity);
 
         var builder = new EmbedBuilder()
             .WithTitle(string.IsNullOrWhiteSpace(entity.Name) ? "Wowhead" : entity.Name)
@@ -164,12 +160,80 @@ public class WowheadMessageHandler
             builder.WithThumbnailUrl(entity.IconUrl);
         }
 
-        if (description.Length > 0)
+        if (!string.IsNullOrWhiteSpace(description))
         {
             builder.WithDescription(description);
         }
 
         return builder.Build();
+    }
+
+    /// <summary>
+    /// Formats a Wowhead tooltip into a compact Discord code block.
+    /// Removes lines you asked to hide (item name duplicate, durability, sell price,
+    /// "Powered by Wowhead") and ANSI-colors item level (yellow) and equip effects (green).
+    /// </summary>
+    internal static string FormatTooltipForDiscord(WowheadEntity entity)
+    {
+        var rawText = entity.TooltipText;
+        if (string.IsNullOrWhiteSpace(rawText))
+        {
+            return string.Empty;
+        }
+
+        var lines = rawText.Split('\n');
+        var result = new List<string>();
+
+        foreach (var rawLine in lines)
+        {
+            var line = rawLine.Trim();
+            if (line.Length == 0)
+            {
+                continue;
+            }
+
+            // Remove lines you asked to hide
+            if (line.Equals(entity.Name, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+            if (line.StartsWith("Durability ", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+            if (line.StartsWith("Sell Price:", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+            if (line.Equals("Powered by Wowhead", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            // ANSI color: item level = yellow, equip/effects = green
+            if (line.StartsWith("Item Level ", StringComparison.OrdinalIgnoreCase))
+            {
+                result.Add($"\u001b[33m{line}\u001b[0m");
+            }
+            else if (line.StartsWith("Equip: ", StringComparison.OrdinalIgnoreCase)
+                     || line.StartsWith("Use: ", StringComparison.OrdinalIgnoreCase)
+                     || line.StartsWith("Chance on hit: ", StringComparison.OrdinalIgnoreCase))
+            {
+                result.Add($"\u001b[32m{line}\u001b[0m");
+            }
+            else
+            {
+                result.Add(line);
+            }
+        }
+
+        var formatted = string.Join("\n", result);
+        var wrapperOverhead = 14; // ```ansi\n + \n```
+        if (formatted.Length > MaxDescriptionLength - wrapperOverhead)
+        {
+            formatted = formatted[..(MaxDescriptionLength - wrapperOverhead - 1)] + "…";
+        }
+        return "```ansi\n" + formatted + "\n```";
     }
 
     /// <summary>

@@ -112,7 +112,7 @@ public class WowheadEmbedTests
         var embed = WowheadMessageHandler.BuildEmbed(entity);
 
         await Assert.That(embed.Title).IsEqualTo("Thunderfury, Blessed Blade of the Windseeker");
-        await Assert.That(embed.Description).IsEqualTo("Binds when picked up");
+        await Assert.That(embed.Description).IsEqualTo("```ansi\nBinds when picked up\n```");
         await Assert.That(embed.Url).IsEqualTo("https://www.wowhead.com/item=19019");
         await Assert.That(embed.Color!.Value.RawValue).IsEqualTo((uint)0xFF8000);
         await Assert.That(embed.Thumbnail!.Value.Url).IsEqualTo("https://wow.zamimg.com/images/wow/icons/large/inv_sword_39.jpg");
@@ -131,6 +131,41 @@ public class WowheadEmbedTests
 
         await Assert.That(embed.Description).IsNotNull();
         await Assert.That(embed.Description!.Length).IsLessThanOrEqualTo(2048);
+    }
+
+    [Test]
+    public async Task BuildEmbed_RemovesHiddenLines()
+    {
+        var entity = new WowheadEntity
+        {
+            Name = "Forsaken Greataxe",
+            TooltipText = "Forsaken Greataxe\nItem Level 24\nDurability 90 / 90\nSell Price: 36 29\nPowered by Wowhead"
+        };
+
+        var embed = WowheadMessageHandler.BuildEmbed(entity);
+
+        await Assert.That(embed.Description).IsNotNull();
+        await Assert.That(embed.Description!.Contains("Forsaken Greataxe")).IsFalse();
+        await Assert.That(embed.Description!.Contains("Durability 90 / 90")).IsFalse();
+        await Assert.That(embed.Description!.Contains("Sell Price: 36 29")).IsFalse();
+        await Assert.That(embed.Description!.Contains("Powered by Wowhead")).IsFalse();
+        await Assert.That(embed.Description!.Contains("Item Level 24")).IsTrue();
+    }
+
+    [Test]
+    public async Task BuildEmbed_ColorsItemLevelYellowAndEquipGreen()
+    {
+        var entity = new WowheadEntity
+        {
+            Name = "Test Item",
+            TooltipText = "Item Level 24\nEquip: Increases movement speed by 2%"
+        };
+
+        var embed = WowheadMessageHandler.BuildEmbed(entity);
+
+        await Assert.That(embed.Description).IsNotNull();
+        await Assert.That(embed.Description!.Contains("\u001b[33mItem Level 24\u001b[0m")).IsTrue();
+        await Assert.That(embed.Description!.Contains("\u001b[32mEquip: Increases movement speed by 2%\u001b[0m")).IsTrue();
     }
 
     [Test]
