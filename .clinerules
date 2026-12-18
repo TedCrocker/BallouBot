@@ -57,6 +57,7 @@ BallouBot is a modular Discord bot built with **.NET 10**, **Discord.Net 3.20.2*
 - Solution file: `BallouBot.slnx` — add new projects with `dotnet sln add`
 
 ## Key Documentation
+- `README.md` — Project overview, initial setup, and tester guide for each module's commands
 - `docs/MODULE_DEVELOPMENT.md` — How to create new modules (step-by-step guide)
 - `docs/SETUP.md` — Environment setup
 - `docs/DEPLOYMENT.md` — Deployment guide
