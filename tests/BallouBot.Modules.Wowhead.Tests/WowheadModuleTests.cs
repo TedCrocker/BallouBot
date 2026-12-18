@@ -111,11 +111,36 @@ public class WowheadEmbedTests
 
         var embed = WowheadMessageHandler.BuildEmbed(entity);
 
-        await Assert.That(embed.Title).IsEqualTo("Thunderfury, Blessed Blade of the Windseeker");
-        await Assert.That(embed.Description).IsEqualTo("```ansi\nBinds when picked up\n```");
-        await Assert.That(embed.Url).IsEqualTo("https://www.wowhead.com/item=19019");
+        await Assert.That(embed.Title).IsNull();
+        await Assert.That(embed.Description).IsEqualTo(
+            "```ansi\n\u001b[1;33m\u001b[38;2;255;128;0m" +
+            "Thunderfury, Blessed Blade of the Windseeker\u001b[0m\n" +
+            "Binds when picked up\n```\n" +
+            "https://www.wowhead.com/item=19019");
         await Assert.That(embed.Color!.Value.RawValue).IsEqualTo((uint)0xFF8000);
         await Assert.That(embed.Thumbnail!.Value.Url).IsEqualTo("https://wow.zamimg.com/images/wow/icons/large/inv_sword_39.jpg");
+        await Assert.That(embed.Footer).IsNull();
+    }
+
+    [Test]
+    public async Task BuildEmbed_PutsWhiteTalentNameAndFullSpellUrlAroundTooltip()
+    {
+        var entity = new WowheadEntity
+        {
+            Type = "spell", Name = "Boundless Light", Quality = null,
+            Url = "https://www.wowhead.com/forever/spell=1328550",
+            TooltipText = "Boundless Light\nTalent\nRequires Paladin\nRequires level 1\n" +
+                          "Increases the critical strike chance of your Holy Shock spell by 0%."
+        };
+
+        var embed = WowheadMessageHandler.BuildEmbed(entity);
+
+        await Assert.That(embed.Description).IsEqualTo(
+            "```ansi\n\u001b[1;37m\u001b[38;2;255;255;255mBoundless Light\u001b[0m\n" +
+            "Talent\nRequires Paladin\nRequires level 1\n" +
+            "Increases the critical strike chance of your Holy Shock spell by 0%.\n```\n" +
+            "https://www.wowhead.com/forever/spell=1328550");
+        await Assert.That(embed.Color!.Value.RawValue).IsEqualTo((uint)0xFFFFFF);
     }
 
     [Test]
@@ -138,18 +163,46 @@ public class WowheadEmbedTests
     {
         var entity = new WowheadEntity
         {
+            Type = "item",
             Name = "Forsaken Greataxe",
-            TooltipText = "Forsaken Greataxe\nItem Level 24\nDurability 90 / 90\nSell Price: 36 29\nPowered by Wowhead"
+            Url = "https://www.wowhead.com/forever/item=251533",
+            TooltipText = "Forsaken Greataxe\n\nItem Level 24\nDurability 90 / 90\n" +
+                          "Sell Price: 36s 29c\nPowered by Wowhead"
         };
 
         var embed = WowheadMessageHandler.BuildEmbed(entity);
 
         await Assert.That(embed.Description).IsNotNull();
-        await Assert.That(embed.Description!.Contains("Forsaken Greataxe")).IsFalse();
+        await Assert.That(embed.Description!.Split("Forsaken Greataxe").Length).IsEqualTo(2);
+        await Assert.That(embed.Description!.StartsWith(
+            "```ansi\n\u001b[1;37m\u001b[38;2;255;255;255mForsaken Greataxe\u001b[0m\n" +
+            "\u001b[33mItem Level 24\u001b[0m",
+            StringComparison.Ordinal)).IsTrue();
+        await Assert.That(embed.Description!.EndsWith(
+            "```\nhttps://www.wowhead.com/forever/item=251533",
+            StringComparison.Ordinal)).IsTrue();
         await Assert.That(embed.Description!.Contains("Durability 90 / 90")).IsFalse();
-        await Assert.That(embed.Description!.Contains("Sell Price: 36 29")).IsFalse();
+        await Assert.That(embed.Description!.Contains("Sell Price: 36s 29c")).IsTrue();
         await Assert.That(embed.Description!.Contains("Powered by Wowhead")).IsFalse();
         await Assert.That(embed.Description!.Contains("Item Level 24")).IsTrue();
+    }
+
+    [Test]
+    public async Task BuildEmbed_RetainsDropChanceWhenWowheadProvidesIt()
+    {
+        var entity = new WowheadEntity
+        {
+            Name = "Looted Axe",
+            TooltipText = "Looted Axe\nItem Level 24\nDropped by: Example Boss\n" +
+                          "Drop Chance: 2.5%\nSell Price: 36s 29c"
+        };
+
+        var description = WowheadMessageHandler.BuildEmbed(entity).Description!;
+
+        var sourceRow = description.Split('\n').Single(line => line.StartsWith("Dropped by:"));
+        await Assert.That(sourceRow.EndsWith("Drop Chance: 2.5%", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(description.Contains("\nDrop Chance: 2.5%\n")).IsFalse();
+        await Assert.That(description.Contains("Sell Price: 36s 29c")).IsTrue();
     }
 
     [Test]
@@ -169,29 +222,81 @@ public class WowheadEmbedTests
     }
 
     [Test]
-    public async Task FormatTooltip_MergesSpeedAndDps()
+    public async Task BuildEmbed_AlignsItemColumnsAndKeepsStatsCopyable()
     {
-        var entity = new WowheadEntity { Name = "X", TooltipText = "Speed 3.00\n(20.50 damage per second)" };
-        var text = WowheadMessageHandler.FormatTooltipForDiscord(entity);
-        await Assert.That(text).Contains("Speed 3.00 (20.50 damage per second)");
+        var entity = new WowheadEntity
+        {
+            Type = "item",
+            Name = "Forsaken Greataxe",
+            TooltipText = "Forsaken Greataxe\nItem Level 24\nBinds when picked up\n" +
+                          "Two-Hand Axe\n49 - 74 Damage Speed 3.00\n" +
+                          "(20.50 damage per second)\n+8 Strength\n" +
+                          "Equip: Increases movement speed by 2% in Silverpine Forest."
+        };
+
+        var description = WowheadMessageHandler.BuildEmbed(entity).Description!;
+        var lines = description.Split('\n');
+        var slot = lines.Single(line => line.StartsWith("Two-Hand "));
+        var damage = lines.Single(line => line.StartsWith("49 - 74 Damage "));
+
+        await Assert.That(slot.Length).IsEqualTo(damage.Length);
+        await Assert.That(slot.EndsWith("Axe", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(damage.EndsWith("Speed 3.00", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(description).Contains("+8 Strength");
+        await Assert.That(description).Contains("\u001b[32mEquip:");
+        await Assert.That(description.StartsWith(
+            "```ansi\n\u001b[1;37m\u001b[38;2;255;255;255mForsaken Greataxe\u001b[0m\n" +
+            "\u001b[33mItem Level 24", StringComparison.Ordinal)).IsTrue();
     }
 
     [Test]
-    public async Task FormatTooltip_FormatsDroppedByWithChance()
+    public async Task AlignTooltipColumns_LeavesOtherLinesAlone()
     {
-        var entity = new WowheadEntity { Name = "X", TooltipText = "Dropped by: Deathless Marrow\nDrop Chance: 27.74%" };
-        var text = WowheadMessageHandler.FormatTooltipForDiscord(entity);
-        await Assert.That(text).Contains("Dropped By: Deathless Marrow (27.74%)");
+        await Assert.That(WowheadMessageHandler.AlignTooltipColumns("+8 Strength"))
+            .IsEqualTo("+8 Strength");
+        await Assert.That(WowheadMessageHandler.AlignTooltipColumns("Level 60 Humanoid"))
+            .IsEqualTo("Level 60 Humanoid");
     }
 
     [Test]
     public async Task QualityColor_ReturnsExpectedColors()
     {
         await Assert.That(WowheadMessageHandler.QualityColor(0).RawValue).IsEqualTo((uint)0x9D9D9D);
+        await Assert.That(WowheadMessageHandler.QualityColor(1).RawValue).IsEqualTo((uint)0xFFFFFF);
         await Assert.That(WowheadMessageHandler.QualityColor(2).RawValue).IsEqualTo((uint)0x1EFF00);
         await Assert.That(WowheadMessageHandler.QualityColor(3).RawValue).IsEqualTo((uint)0x0070DD);
         await Assert.That(WowheadMessageHandler.QualityColor(4).RawValue).IsEqualTo((uint)0xA335EE);
         await Assert.That(WowheadMessageHandler.QualityColor(5).RawValue).IsEqualTo((uint)0xFF8000);
+        await Assert.That(WowheadMessageHandler.QualityColor(6).RawValue).IsEqualTo((uint)0xE6CC80);
         await Assert.That(WowheadMessageHandler.QualityColor(null).RawValue).IsEqualTo((uint)0xFFC90F);
+    }
+
+    [Test]
+    public async Task BuildEmbed_ColorsCopyableNameAndPlacesLinkBelow()
+    {
+        var qualities = new (int Quality, int Fallback, uint Color)[]
+        {
+            (0, 30, 0x9D9D9D), (1, 37, 0xFFFFFF), (2, 32, 0x1EFF00),
+            (3, 34, 0x0070DD), (4, 35, 0xA335EE), (5, 33, 0xFF8000),
+            (6, 33, 0xE6CC80)
+        };
+
+        foreach (var (quality, fallback, color) in qualities)
+        {
+            var embed = WowheadMessageHandler.BuildEmbed(new WowheadEntity
+            {
+                Type = "item", Quality = quality, Name = "Example",
+                Url = "https://www.wowhead.com/forever/item=123",
+                TooltipText = "Item Level 24"
+            });
+
+            await Assert.That(embed.Description!.StartsWith(
+                $"```ansi\n\u001b[1;{fallback}m" +
+                $"\u001b[38;2;{(color >> 16) & 0xFF};{(color >> 8) & 0xFF};{color & 0xFF}m" +
+                "Example\u001b[0m\n\u001b[33mItem Level 24\u001b[0m\n```\n" +
+                "https://www.wowhead.com/forever/item=123",
+                StringComparison.Ordinal)).IsTrue();
+            await Assert.That(embed.Color!.Value.RawValue).IsEqualTo(color);
+        }
     }
 }
