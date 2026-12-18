@@ -122,7 +122,10 @@ public class WowheadServiceTests
 
         var text = WowheadService.ConvertTooltipHtmlToText(html);
 
-        await Assert.That(text).Contains("Binds when picked up\nLegs Leather\n124 Armor");
+        // The converter may emit a blank line after the nested table (FormatTooltipForDiscord
+        // drops blank lines), so compare the non-empty lines.
+        var lines = text.Split('\n').Where(static l => l.Length > 0).ToArray();
+        await Assert.That(lines).IsEquivalentTo(new[] { "Item Level 48", "Binds when picked up", "Legs Leather", "124 Armor" });
     }
 
     [Test]
