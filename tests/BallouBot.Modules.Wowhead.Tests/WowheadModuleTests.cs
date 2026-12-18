@@ -200,9 +200,51 @@ public class WowheadEmbedTests
         var description = WowheadMessageHandler.BuildEmbed(entity).Description!;
 
         var sourceRow = description.Split('\n').Single(line => line.StartsWith("Dropped by:"));
-        await Assert.That(sourceRow.EndsWith("Drop Chance: 2.5%", StringComparison.Ordinal)).IsTrue();
-        await Assert.That(description.Contains("\nDrop Chance: 2.5%\n")).IsFalse();
+        await Assert.That(sourceRow).IsEqualTo("Dropped by: Example Boss (2.5%)");
+        await Assert.That(description.Contains("Drop Chance")).IsFalse();
         await Assert.That(description.Contains("Sell Price: 36s 29c")).IsTrue();
+    }
+
+    [Test]
+    public async Task BuildEmbed_DropChanceWithoutSourceStaysOnItsOwnLine()
+    {
+        var entity = new WowheadEntity
+        {
+            Name = "Looted Axe",
+            TooltipText = "Looted Axe\nItem Level 24\nDrop Chance: 2.5%"
+        };
+
+        var description = WowheadMessageHandler.BuildEmbed(entity).Description!;
+
+        await Assert.That(description.Contains("\nDrop Chance: 2.5%")).IsTrue();
+    }
+
+    [Test]
+    public async Task TryGetWebhookId_ParsesDiscordWebhookUrls()
+    {
+        var ok = WowheadMessageHandler.TryGetWebhookId("https://discord.com/api/webhooks/123456789012345678/abcDEF-token_", out var id);
+
+        await Assert.That(ok).IsTrue();
+        await Assert.That(id).IsEqualTo(123456789012345678UL);
+        await Assert.That(WowheadMessageHandler.TryGetWebhookId(null, out _)).IsFalse();
+        await Assert.That(WowheadMessageHandler.TryGetWebhookId("https://example.com/hook", out _)).IsFalse();
+    }
+
+    [Test]
+    public async Task IsOwnTooltipAuthor_MatchesBotUserAndConfiguredWebhookOnly()
+    {
+        const string webhook = "https://discord.com/api/webhooks/555/token";
+
+        // The bot's own user.
+        await Assert.That(WowheadMessageHandler.IsOwnTooltipAuthor(111, false, 111, null)).IsTrue();
+        // A webhook message from the configured tooltip webhook.
+        await Assert.That(WowheadMessageHandler.IsOwnTooltipAuthor(555, true, 111, webhook)).IsTrue();
+        // A different webhook (e.g. a guild-chat bridge) and ordinary users are not ours.
+        await Assert.That(WowheadMessageHandler.IsOwnTooltipAuthor(777, true, 111, webhook)).IsFalse();
+        await Assert.That(WowheadMessageHandler.IsOwnTooltipAuthor(222, false, 111, webhook)).IsFalse();
+        // A non-webhook author must not match by webhook ID alone.
+        await Assert.That(WowheadMessageHandler.IsOwnTooltipAuthor(555, false, 111, webhook)).IsFalse();
+        await Assert.That(WowheadMessageHandler.IsOwnTooltipAuthor(555, true, null, null)).IsFalse();
     }
 
     [Test]
