@@ -86,31 +86,70 @@ public class WowheadService
                 return null;
             }
 
-            var name = string.IsNullOrWhiteSpace(tooltip.Name) ? match.Name : tooltip.Name!;
-            var icon = string.IsNullOrEmpty(tooltip.Icon) ? match.Icon : tooltip.Icon;
-
-            return new WowheadEntity
-            {
-                Type = entityType,
-                Id = match.Id,
-                Name = string.IsNullOrWhiteSpace(name) ? term : name,
-                // Some tooltip responses omit quality even when search supplies it.
-                Quality = entityType == "item"
-                    ? tooltip.Quality is >= 0 ? tooltip.Quality : match.Quality is >= 0 ? match.Quality : null
-                    : null,
-                Icon = icon ?? string.Empty,
-                TooltipText = ConvertTooltipHtmlToText(tooltip.Tooltip ?? string.Empty),
-                Url = string.Format(EntityUrlTemplate, entityType, match.Id),
-                IconUrl = string.IsNullOrEmpty(icon)
-                    ? string.Empty
-                    : string.Format(IconUrlTemplate, icon)
-            };
+            return BuildEntity(entityType, match.Id, tooltip, match, term);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to look up Wowhead entity for query '{Query}'.", term);
             return null;
         }
+    }
+
+    /// <summary>
+    /// Looks up an entity directly by its type and ID (for example from a pasted Wowhead link)
+    /// and returns its tooltip content, or null if the type is unsupported or nothing was found.
+    /// </summary>
+    public async Task<WowheadEntity?> LookupByIdAsync(string? type, long id)
+    {
+        var entityType = ToEntityType(type);
+        if (entityType is null || id <= 0)
+        {
+            return null;
+        }
+
+        try
+        {
+            var tooltip = await FetchTooltipAsync(entityType, id);
+            if (tooltip is null)
+            {
+                return null;
+            }
+
+            return BuildEntity(entityType, id, tooltip, match: null, fallbackName: "Wowhead");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to look up Wowhead {Type}/{Id}.", entityType, id);
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Combines a tooltip response (and, for name searches, the matching search result)
+    /// into a <see cref="WowheadEntity"/>.
+    /// </summary>
+    private static WowheadEntity BuildEntity(
+        string entityType, long id, TooltipResponse tooltip, SearchResult? match, string fallbackName)
+    {
+        var name = string.IsNullOrWhiteSpace(tooltip.Name) ? match?.Name : tooltip.Name;
+        var icon = string.IsNullOrEmpty(tooltip.Icon) ? match?.Icon : tooltip.Icon;
+
+        return new WowheadEntity
+        {
+            Type = entityType,
+            Id = id,
+            Name = string.IsNullOrWhiteSpace(name) ? fallbackName : name,
+            // Some tooltip responses omit quality even when search supplies it.
+            Quality = entityType == "item"
+                ? tooltip.Quality is >= 0 ? tooltip.Quality : match?.Quality is >= 0 ? match.Quality : null
+                : null,
+            Icon = icon ?? string.Empty,
+            TooltipText = ConvertTooltipHtmlToText(tooltip.Tooltip ?? string.Empty),
+            Url = string.Format(EntityUrlTemplate, entityType, id),
+            IconUrl = string.IsNullOrEmpty(icon)
+                ? string.Empty
+                : string.Format(IconUrlTemplate, icon)
+        };
     }
 
     private async Task<SearchResult?> SearchAsync(string query)
@@ -168,6 +207,40 @@ public class WowheadService
         }
 
         return queries;
+    }
+
+    // Matches e.g. https://www.wowhead.com/item=19019, .../forever/item=19019/thunderfury.
+    // Only the default and "forever" paths are accepted because the bot renders WoW: Forever
+    // data; links for other game versions (classic, wotlk, ptr, ...) use different IDs/data.
+    private static readonly Regex WowheadLinkRegex = new(
+        @"https?://(?:www\.)?wowhead\.com/(?:forever/)?(?<type>item|quest|npc|object|spell|zone|achievement|currency|faction)=(?<id>\d{1,9})(?!\d)",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    /// <summary>
+    /// Extracts Wowhead entity links (item, quest, npc, spell, ...) from a message,
+    /// in order of appearance with duplicates removed. Returns an empty list if none exist.
+    /// </summary>
+    public static List<WowheadLink> ExtractWowheadLinks(string? content)
+    {
+        if (string.IsNullOrWhiteSpace(content))
+        {
+            return [];
+        }
+
+        var links = new List<WowheadLink>();
+        foreach (Match match in WowheadLinkRegex.Matches(content))
+        {
+            var link = new WowheadLink(
+                match.Groups["type"].Value.ToLowerInvariant(),
+                long.Parse(match.Groups["id"].Value, System.Globalization.CultureInfo.InvariantCulture));
+
+            if (!links.Contains(link))
+            {
+                links.Add(link);
+            }
+        }
+
+        return links;
     }
 
     /// <summary>

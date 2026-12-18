@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using BallouBot.Modules.Wowhead.Models;
 using BallouBot.Modules.Wowhead.Services;
 using Microsoft.Extensions.Logging;
 using Moq;
@@ -250,6 +251,85 @@ public class WowheadServiceTests
         await Assert.That(await service.LookupAsync(null)).IsNull();
     }
 
+    [Test]
+    public async Task ExtractWowheadLinks_FindsForeverAndPlainLinks()
+    {
+        var links = WowheadService.ExtractWowheadLinks(
+            "look https://www.wowhead.com/forever/item=19019/thunderfury-blessed-blade and " +
+            "http://wowhead.com/quest=5441 or https://www.wowhead.com/spell=1326550?x=1");
+
+        await Assert.That(links.Count).IsEqualTo(3);
+        await Assert.That(links[0]).IsEqualTo(new WowheadLink("item", 19019));
+        await Assert.That(links[1]).IsEqualTo(new WowheadLink("quest", 5441));
+        await Assert.That(links[2]).IsEqualTo(new WowheadLink("spell", 1326550));
+    }
+
+    [Test]
+    public async Task ExtractWowheadLinks_IsCaseInsensitiveAndRemovesDuplicates()
+    {
+        var links = WowheadService.ExtractWowheadLinks(
+            "HTTPS://WWW.WOWHEAD.COM/FOREVER/NPC=448 https://www.wowhead.com/npc=448/hogger");
+
+        await Assert.That(links.Count).IsEqualTo(1);
+        await Assert.That(links[0]).IsEqualTo(new WowheadLink("npc", 448));
+    }
+
+    [Test]
+    public async Task ExtractWowheadLinks_IgnoresUnsupportedOrNonEntityLinks()
+    {
+        var links = WowheadService.ExtractWowheadLinks(
+            "https://www.wowhead.com/guide/classes/mage " +
+            "https://www.wowhead.com/classic/item=19019 " +
+            "https://www.wowhead.com/wotlk/spell=1 " +
+            "https://example.com/item=19019 " +
+            "https://www.wowhead.com/item=abc");
+
+        await Assert.That(links.Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task ExtractWowheadLinks_HandlesNullAndEmpty()
+    {
+        await Assert.That(WowheadService.ExtractWowheadLinks(null).Count).IsEqualTo(0);
+        await Assert.That(WowheadService.ExtractWowheadLinks("  ").Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task LookupByIdAsync_ResolvesItemWithoutSearch()
+    {
+        var handler = new StubHttpMessageHandler();
+        var entity = await CreateService(handler).LookupByIdAsync("item", 19019);
+
+        await Assert.That(entity).IsNotNull();
+        await Assert.That(entity!.Type).IsEqualTo("item");
+        await Assert.That(entity.Id).IsEqualTo(19019);
+        await Assert.That(entity.Name).IsEqualTo("Thunderfury, Blessed Blade of the Windseeker");
+        await Assert.That(entity.Quality).IsEqualTo(5);
+        await Assert.That(entity.Url).IsEqualTo("https://www.wowhead.com/forever/item=19019");
+        await Assert.That(handler.SearchCalls).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task LookupByIdAsync_ResolvesNpc()
+    {
+        var entity = await CreateService(new StubHttpMessageHandler()).LookupByIdAsync("NPC", 448);
+
+        await Assert.That(entity).IsNotNull();
+        await Assert.That(entity!.Type).IsEqualTo("npc");
+        await Assert.That(entity.Name).IsEqualTo("Hogger");
+        await Assert.That(entity.Quality).IsNull();
+    }
+
+    [Test]
+    public async Task LookupByIdAsync_ReturnsNullForUnsupportedTypeOrBadId()
+    {
+        var service = CreateService(new StubHttpMessageHandler());
+
+        await Assert.That(await service.LookupByIdAsync("guide", 1)).IsNull();
+        await Assert.That(await service.LookupByIdAsync(null, 1)).IsNull();
+        await Assert.That(await service.LookupByIdAsync("item", 0)).IsNull();
+    }
+
     private static WowheadService CreateService(HttpMessageHandler handler)
     {
         var httpClient = new HttpClient(handler);
@@ -264,6 +344,8 @@ public class WowheadServiceTests
 
         public string? TooltipJson { get; set; }
 
+        public int SearchCalls { get; private set; }
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var url = request.RequestUri!.ToString();
@@ -271,6 +353,7 @@ public class WowheadServiceTests
 
             if (url.Contains("suggestions-template"))
             {
+                SearchCalls++;
                 json = SearchJson;
             }
             else if (url.Contains("/tooltip/quest/"))
