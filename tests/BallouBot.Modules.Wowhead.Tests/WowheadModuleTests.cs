@@ -176,7 +176,7 @@ public class WowheadEmbedTests
         await Assert.That(embed.Description!.Split("Forsaken Greataxe").Length).IsEqualTo(2);
         await Assert.That(embed.Description!.StartsWith(
             "```ansi\n\u001b[1;37m\u001b[38;2;255;255;255mForsaken Greataxe\u001b[0m\n" +
-            "\u001b[33mItem Level 24\u001b[0m",
+            "\u001b[38;2;255;209;0mItem Level 24\u001b[0m",
             StringComparison.Ordinal)).IsTrue();
         await Assert.That(embed.Description!.EndsWith(
             "```\nhttps://www.wowhead.com/forever/item=251533",
@@ -217,8 +217,8 @@ public class WowheadEmbedTests
         var embed = WowheadMessageHandler.BuildEmbed(entity);
 
         await Assert.That(embed.Description).IsNotNull();
-        await Assert.That(embed.Description!.Contains("\u001b[33mItem Level 24\u001b[0m")).IsTrue();
-        await Assert.That(embed.Description!.Contains("\u001b[32mEquip: Increases movement speed by 2%\u001b[0m")).IsTrue();
+        await Assert.That(embed.Description!.Contains("\u001b[38;2;255;209;0mItem Level 24\u001b[0m")).IsTrue();
+        await Assert.That(embed.Description!.Contains("\u001b[38;2;30;255;0mEquip: Increases movement speed by 2%\u001b[0m")).IsTrue();
     }
 
     [Test]
@@ -243,10 +243,10 @@ public class WowheadEmbedTests
         await Assert.That(slot.EndsWith("Axe", StringComparison.Ordinal)).IsTrue();
         await Assert.That(damage.EndsWith("Speed 3.00", StringComparison.Ordinal)).IsTrue();
         await Assert.That(description).Contains("+8 Strength");
-        await Assert.That(description).Contains("\u001b[32mEquip:");
+        await Assert.That(description).Contains("\u001b[38;2;30;255;0mEquip:");
         await Assert.That(description.StartsWith(
             "```ansi\n\u001b[1;37m\u001b[38;2;255;255;255mForsaken Greataxe\u001b[0m\n" +
-            "\u001b[33mItem Level 24", StringComparison.Ordinal)).IsTrue();
+            "\u001b[38;2;255;209;0mItem Level 24", StringComparison.Ordinal)).IsTrue();
     }
 
     [Test]
@@ -293,7 +293,7 @@ public class WowheadEmbedTests
             await Assert.That(embed.Description!.StartsWith(
                 $"```ansi\n\u001b[1;{fallback}m" +
                 $"\u001b[38;2;{(color >> 16) & 0xFF};{(color >> 8) & 0xFF};{color & 0xFF}m" +
-                "Example\u001b[0m\n\u001b[33mItem Level 24\u001b[0m\n```\n" +
+                "Example\u001b[0m\n\u001b[38;2;255;209;0mItem Level 24\u001b[0m\n```\n" +
                 "https://www.wowhead.com/forever/item=123",
                 StringComparison.Ordinal)).IsTrue();
             await Assert.That(embed.Color!.Value.RawValue).IsEqualTo(color);

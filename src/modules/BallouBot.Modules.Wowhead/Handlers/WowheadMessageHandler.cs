@@ -27,6 +27,10 @@ public class WowheadMessageHandler
     // Keep the two tooltip columns inside Discord's compact, copyable ANSI code block.
     private const int TooltipWidth = 43;
 
+    // True-color ANSI sequences for tooltip lines (gold / uncommon green).
+    internal const string ItemLevelAnsi = "\u001b[38;2;255;209;0m";
+    internal const string EquipAnsi = "\u001b[38;2;30;255;0m";
+
     private static readonly Regex SlotAndType = new(
         @"^(?<left>Two-Hand|One-Hand|Main Hand|Off Hand|Held In Off-hand|Ranged|Head|Neck|Shoulder|Back|Chest|Wrist|Hands|Waist|Legs|Feet|Finger|Trinket|Shirt|Tabard)\s+(?<right>Axe|Sword|Mace|Dagger|Staff|Polearm|Fist Weapon|Bow|Crossbow|Gun|Wand|Thrown|Fishing Pole|Shield|Cloth|Leather|Mail|Plate|Miscellaneous)$",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
@@ -252,16 +256,16 @@ public class WowheadMessageHandler
                 continue;
             }
 
-            // ANSI color: item level = yellow, equip/effects = green
+            // ANSI color: item level = gold, equip/effects = uncommon green (true-color)
             if (line.StartsWith("Item Level ", StringComparison.OrdinalIgnoreCase))
             {
-                result.Add($"\u001b[33m{line}\u001b[0m");
+                result.Add($"{ItemLevelAnsi}{line}\u001b[0m");
             }
             else if (line.StartsWith("Equip: ", StringComparison.OrdinalIgnoreCase)
                      || line.StartsWith("Use: ", StringComparison.OrdinalIgnoreCase)
                      || line.StartsWith("Chance on hit: ", StringComparison.OrdinalIgnoreCase))
             {
-                result.Add($"\u001b[32m{line}\u001b[0m");
+                result.Add($"{EquipAnsi}{line}\u001b[0m");
             }
             else
             {
