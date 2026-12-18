@@ -13,8 +13,8 @@ using System.Text.RegularExpressions;
 namespace BallouBot.Modules.Wowhead.Handlers;
 
 /// <summary>
-/// Handles incoming messages, expanding [bracketed] names and pasted Wowhead links
-/// into Wowhead tooltip embeds when posted in a guild's configured channel.
+/// Handles incoming messages, expanding [bracketed] item/quest names into Wowhead
+/// tooltip embeds when posted in a guild's configured channel.
 /// </summary>
 public class WowheadMessageHandler
 {
@@ -66,13 +66,10 @@ public class WowheadMessageHandler
                 return;
             }
 
-            // Only act when the message actually contains [bracketed] lookups or pasted
-            // Wowhead links, so ordinary messages never trigger a config/log check.
-            var queries = WowheadService.ExtractBracketQueries(message.Content)
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToList();
-            var links = WowheadService.ExtractWowheadLinks(message.Content);
-            if (queries.Count == 0 && links.Count == 0)
+            // Only act when the message actually contains [bracketed] lookups, so ordinary
+            // messages never trigger a config/log check.
+            var queries = WowheadService.ExtractBracketQueries(message.Content);
+            if (queries.Count == 0)
             {
                 return;
             }
@@ -90,13 +87,6 @@ public class WowheadMessageHandler
                 return;
             }
 
-            // Never expand links that appear in BallouBot's own tooltips (they carry the
-            // page URL), whether posted with the bot token or through the configured webhook.
-            if (IsOwnTooltipAuthor(message.Author.Id, message.Author.IsWebhook, _context.Client.CurrentUser?.Id, config.WebhookUrl))
-            {
-                return;
-            }
-
             if (!config.IsEnabled)
             {
                 _logger.LogWarning("Wowhead: [bracketed] lookup in guild {GuildId} but the module is disabled.", guildChannel.Guild.Id);
@@ -109,20 +99,16 @@ public class WowheadMessageHandler
                 return;
             }
 
-            // [Bracketed] names first, then pasted links; one shared cap per message.
             var lookups = queries
-                .Select(q => (Label: q, Lookup: (Func<Task<WowheadEntity?>>)(() => _service.LookupAsync(q))))
-                .Concat(links.Select(l => (
-                    Label: $"{l.Type}={l.Id}",
-                    Lookup: (Func<Task<WowheadEntity?>>)(() => _service.LookupByIdAsync(l.Type, l.Id)))))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
                 .Take(MaxLookupsPerMessage);
 
-            foreach (var (label, lookup) in lookups)
+            foreach (var query in lookups)
             {
-                var entity = await lookup();
+                var entity = await _service.LookupAsync(query);
                 if (entity is null)
                 {
-                    _logger.LogInformation("Wowhead: no match found for '{Query}'.", label);
+                    _logger.LogInformation("Wowhead: no match found for '{Query}'.", query);
                     continue;
                 }
 
@@ -146,38 +132,6 @@ public class WowheadMessageHandler
         {
             _logger.LogError(ex, "Error handling message in Wowhead module.");
         }
-    }
-
-    private static readonly Regex WebhookIdRegex = new(@"/webhooks/(?<id>\d+)/", RegexOptions.Compiled);
-
-    /// <summary>
-    /// Extracts the webhook ID from a Discord webhook URL
-    /// (<c>https://discord.com/api/webhooks/{id}/{token}</c>).
-    /// </summary>
-    internal static bool TryGetWebhookId(string? webhookUrl, out ulong id)
-    {
-        id = 0;
-        if (string.IsNullOrWhiteSpace(webhookUrl))
-        {
-            return false;
-        }
-
-        var match = WebhookIdRegex.Match(webhookUrl);
-        return match.Success && ulong.TryParse(match.Groups["id"].Value, out id);
-    }
-
-    /// <summary>
-    /// Returns true when a message was authored by BallouBot itself: the bot user, or a
-    /// webhook message sent through the guild's configured tooltip webhook.
-    /// </summary>
-    internal static bool IsOwnTooltipAuthor(ulong authorId, bool isWebhook, ulong? botUserId, string? webhookUrl)
-    {
-        if (botUserId.HasValue && authorId == botUserId.Value)
-        {
-            return true;
-        }
-
-        return isWebhook && TryGetWebhookId(webhookUrl, out var webhookId) && webhookId == authorId;
     }
 
     /// <summary>
