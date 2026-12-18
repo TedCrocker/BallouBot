@@ -90,6 +90,13 @@ public class WowheadMessageHandler
                 return;
             }
 
+            // Never expand links that appear in BallouBot's own tooltips (they carry the
+            // page URL), whether posted with the bot token or through the configured webhook.
+            if (IsOwnTooltipAuthor(message.Author.Id, message.Author.IsWebhook, _context.Client.CurrentUser?.Id, config.WebhookUrl))
+            {
+                return;
+            }
+
             if (!config.IsEnabled)
             {
                 _logger.LogWarning("Wowhead: [bracketed] lookup in guild {GuildId} but the module is disabled.", guildChannel.Guild.Id);
@@ -139,6 +146,38 @@ public class WowheadMessageHandler
         {
             _logger.LogError(ex, "Error handling message in Wowhead module.");
         }
+    }
+
+    private static readonly Regex WebhookIdRegex = new(@"/webhooks/(?<id>\d+)/", RegexOptions.Compiled);
+
+    /// <summary>
+    /// Extracts the webhook ID from a Discord webhook URL
+    /// (<c>https://discord.com/api/webhooks/{id}/{token}</c>).
+    /// </summary>
+    internal static bool TryGetWebhookId(string? webhookUrl, out ulong id)
+    {
+        id = 0;
+        if (string.IsNullOrWhiteSpace(webhookUrl))
+        {
+            return false;
+        }
+
+        var match = WebhookIdRegex.Match(webhookUrl);
+        return match.Success && ulong.TryParse(match.Groups["id"].Value, out id);
+    }
+
+    /// <summary>
+    /// Returns true when a message was authored by BallouBot itself: the bot user, or a
+    /// webhook message sent through the guild's configured tooltip webhook.
+    /// </summary>
+    internal static bool IsOwnTooltipAuthor(ulong authorId, bool isWebhook, ulong? botUserId, string? webhookUrl)
+    {
+        if (botUserId.HasValue && authorId == botUserId.Value)
+        {
+            return true;
+        }
+
+        return isWebhook && TryGetWebhookId(webhookUrl, out var webhookId) && webhookId == authorId;
     }
 
     /// <summary>
@@ -221,16 +260,6 @@ public class WowheadMessageHandler
         var lines = (rawText ?? string.Empty).Split('\n');
         var result = new List<string>();
         var tooltipWidth = TooltipWidth;
-        for (var i = 0; i < lines.Length - 1; i++)
-        {
-            var source = lines[i].Trim();
-            var chance = lines[i + 1].Trim();
-            if (source.StartsWith("Dropped by:", StringComparison.OrdinalIgnoreCase)
-                && chance.StartsWith("Drop Chance:", StringComparison.OrdinalIgnoreCase))
-            {
-                tooltipWidth = Math.Max(tooltipWidth, Math.Min(60, source.Length + chance.Length + 2));
-            }
-        }
 
         foreach (var rawLine in lines)
         {
@@ -279,9 +308,11 @@ public class WowheadMessageHandler
                 if (line.StartsWith("Drop Chance:", StringComparison.OrdinalIgnoreCase)
                     && result.Count > 0
                     && result[^1].StartsWith("Dropped by:", StringComparison.OrdinalIgnoreCase)
-                    && result[^1].Length + line.Length + 2 <= tooltipWidth)
+                    && !result[^1].EndsWith(')'))
                 {
-                    result[^1] = AlignRight(result[^1], line, tooltipWidth);
+                    // "Dropped by: Name" + "Drop Chance: 3%" -> "Dropped by: Name (3%)"
+                    var chance = line["Drop Chance:".Length..].Trim();
+                    result[^1] = chance.Length == 0 ? result[^1] : $"{result[^1]} ({chance})";
                 }
                 else
                 {
