@@ -12,7 +12,7 @@ A modular Discord bot built with **.NET 10**, **Discord.Net**, **EF Core (SQLite
 | Fact Check | `/factcheck` | AI-powered fact-checking of messages from watched users |
 | Help | `/balloubot help` | Lists all modules and commands |
 | Error Notify | `/balloubot errornotify @user` | DMs admins when the bot hits errors |
-| Wowhead | `/wowhead` | Expands `[bracketed]` names and pasted Wowhead links into WoW: Forever tooltips |
+| Wowhead | `/wowhead` | Expands `[bracketed]` names into WoW: Forever tooltips |
 
 ---
 
@@ -155,8 +155,6 @@ Then have the watched user post a factual claim in the monitored channel; the bo
 ```
 Then post a message like `Anyone have [Thunderfury, Blessed Blade of the Windseeker]?` in the configured channel to see the tooltip expansion.
 
-You can also paste a Wowhead link and the bot replies with the same tooltip, e.g. `https://www.wowhead.com/forever/item=19019/thunderfury-blessed-blade-of-the-windseeker`. Supported links are `wowhead.com/item=ID`, `quest=`, `npc=`, `object=`, `spell=`, `zone=`, `achievement=`, `currency=` and `faction=`, with or without `/forever/` and with or without a trailing name slug. Links for other game versions (`/classic/`, `/wotlk/`, ...) and non-entity pages such as guides are ignored. Links and `[bracketed]` names share a limit of 3 tooltips per message.
-
 #### Previewing Wowhead tooltips without Discord
 
 `tools/BallouBot.Tools.WowheadPreview` runs the bot's real tooltip formatting and renders the embed as an HTML page that mimics Discord's look (quality colour border, icon, coloured ANSI text). No bot token needed.
@@ -170,9 +168,6 @@ dotnet run --project tools/BallouBot.Tools.WowheadPreview -- path/to/sample.json
 
 # Fetch real tooltips from Wowhead by name
 dotnet run --project tools/BallouBot.Tools.WowheadPreview -- --live "Thunderfury" "Lazy Peons"
-
-# Preview what the bot posts when someone pastes a Wowhead link
-dotnet run --project tools/BallouBot.Tools.WowheadPreview -- --link https://www.wowhead.com/forever/item=19019
 ```
 
 Run these from the repo root. You only need the .NET 10 SDK (`--live` also needs internet). Note the `--` before the tool's own options; without it `dotnet` tries to read them as its own flags.
