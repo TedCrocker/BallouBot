@@ -86,14 +86,59 @@ public class WowheadServiceTests
     }
 
     [Test]
-    public async Task ConvertTooltipHtmlToText_SeparatesTextBeforeTable()
+    public async Task ConvertTooltipHtmlToText_KeepsPairedItemRowsForAlignment()
     {
-        var html = "Binds when equipped<table width=\"100%\"><tr><td>Two-Hand</td><th>Staff</th></tr></table>";
+        var html = "<table><tr><td>Two-Hand</td><th>Axe</th></tr>" +
+                   "<tr><td>49 - 74 Damage</td><th>Speed 3.00</th></tr></table>";
+
         var text = WowheadService.ConvertTooltipHtmlToText(html);
 
-        await Assert.That(text).Contains("Binds when equipped");
-        await Assert.That(text).Contains("Two-Hand Staff");
-        await Assert.That(text.Contains("equippedTwo-Hand")).IsFalse();
+        await Assert.That(text).Contains("Two-Hand Axe");
+        await Assert.That(text).Contains("49 - 74 Damage Speed 3.00");
+    }
+
+    [Test]
+    public async Task ConvertTooltipHtmlToText_PreservesMoneyUnitsAndSeparatesLootDetails()
+    {
+        var html = "Sell Price: <span class=\"moneygold\">1</span> " +
+                   "<span class=\"moneysilver\">31</span> " +
+                   "<span class=\"moneycopper\">89</span> " +
+                   "Dropped by: Sneed Drop Chance: 31.00%";
+
+        var text = WowheadService.ConvertTooltipHtmlToText(html);
+
+        await Assert.That(text).IsEqualTo("Sell Price: 1g 31s 89c\nDropped by: Sneed\nDrop Chance: 31.00%");
+        await Assert.That(WowheadService.ConvertTooltipHtmlToText(
+            "Sell Price: <span class=\"moneycopper\">62</span>"))
+            .IsEqualTo("Sell Price: 62c");
+    }
+
+    [Test]
+    public async Task ConvertTooltipHtmlToText_SeparatesNestedSlotTableFromBinding()
+    {
+        var html = "<table><tr><td>Item Level 48<br>Binds when picked up" +
+                   "<table width=\"100%\"><tr><td>Legs</td><th>Leather</th></tr></table>" +
+                   "124 Armor</td></tr></table>";
+
+        var text = WowheadService.ConvertTooltipHtmlToText(html);
+
+        // The converter may emit a blank line after the nested table (FormatTooltipForDiscord
+        // drops blank lines), so compare the non-empty lines.
+        var lines = text.Split('\n').Where(static l => l.Length > 0).ToArray();
+        await Assert.That(lines).IsEquivalentTo(new[] { "Item Level 48", "Binds when picked up", "Legs Leather", "124 Armor" });
+    }
+
+    [Test]
+    public async Task ConvertTooltipHtmlToText_SeparatesSpellNameAndTalentLabel()
+    {
+        var html = "<table><tr><td><a><b>Boundless Light</b></a>" +
+                   "<div class=\"q0\">Talent</div>" +
+                   "<div>Requires Paladin</div></td></tr></table>";
+
+        var text = WowheadService.ConvertTooltipHtmlToText(html);
+
+        await Assert.That(text).Contains("Boundless Light\nTalent");
+        await Assert.That(text).Contains("Requires Paladin");
     }
 
     [Test]
@@ -111,6 +156,21 @@ public class WowheadServiceTests
         await Assert.That(entity.Url).IsEqualTo("https://www.wowhead.com/forever/item=19019");
         await Assert.That(entity.IconUrl).IsEqualTo("https://wow.zamimg.com/images/wow/icons/large/inv_sword_39.jpg");
         await Assert.That(entity.TooltipText).Contains("Binds when picked up");
+    }
+
+    [Test]
+    public async Task LookupAsync_UsesSearchQualityWhenTooltipOmitsIt()
+    {
+        var handler = new StubHttpMessageHandler
+        {
+            SearchJson = """{"results":[{"id":278975,"name":"Inverted Stopwatch","typeName":"Item","quality":4}]}""",
+            TooltipJson = """{"name":"Inverted Stopwatch","tooltip":"<b>Inverted Stopwatch</b><br>Item Level 70"}"""
+        };
+
+        var entity = await CreateService(handler).LookupAsync("Inverted Stopwatch");
+
+        await Assert.That(entity).IsNotNull();
+        await Assert.That(entity!.Quality).IsEqualTo(4);
     }
 
     [Test]
@@ -202,6 +262,8 @@ public class WowheadServiceTests
         public string SearchJson { get; set; } =
             """{"results":[{"id":19019,"name":"Thunderfury, Blessed Blade of the Windseeker","typeName":"Item","icon":"inv_sword_39","quality":5,"popularity":2}]}""";
 
+        public string? TooltipJson { get; set; }
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var url = request.RequestUri!.ToString();
@@ -217,7 +279,7 @@ public class WowheadServiceTests
             }
             else if (url.Contains("/tooltip/item/"))
             {
-                json = """{"name":"Thunderfury, Blessed Blade of the Windseeker","quality":5,"icon":"inv_sword_39","tooltip":"<table><tr><td><b class=\"q5\">Thunderfury</b><br>Binds when picked up</td></tr></table>"}""";
+                json = TooltipJson ?? """{"name":"Thunderfury, Blessed Blade of the Windseeker","quality":5,"icon":"inv_sword_39","tooltip":"<table><tr><td><b class=\"q5\">Thunderfury</b><br>Binds when picked up</td></tr></table>"}""";
             }
             else if (url.Contains("/tooltip/npc/"))
             {

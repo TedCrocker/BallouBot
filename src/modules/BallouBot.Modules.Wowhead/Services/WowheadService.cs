@@ -94,7 +94,10 @@ public class WowheadService
                 Type = entityType,
                 Id = match.Id,
                 Name = string.IsNullOrWhiteSpace(name) ? term : name,
-                Quality = tooltip.Quality is >= 0 ? tooltip.Quality : null,
+                // Some tooltip responses omit quality even when search supplies it.
+                Quality = entityType == "item"
+                    ? tooltip.Quality is >= 0 ? tooltip.Quality : match.Quality is >= 0 ? match.Quality : null
+                    : null,
                 Icon = icon ?? string.Empty,
                 TooltipText = ConvertTooltipHtmlToText(tooltip.Tooltip ?? string.Empty),
                 Url = string.Format(EntityUrlTemplate, entityType, match.Id),
@@ -177,15 +180,32 @@ public class WowheadService
             return string.Empty;
         }
 
-        var text = Regex.Replace(html, @"<br\s*/?>", "\n", RegexOptions.IgnoreCase);
-        // Opening table/row tags begin a new line, so text directly before a table
-        // (e.g. "Binds when equipped") isn't glued to the first cell ("Two-Hand Staff").
-        text = Regex.Replace(text, @"<(table|tr)\b[^>]*>", "\n", RegexOptions.IgnoreCase);
+        // The denomination is encoded in the class, not in the visible text.
+        // Preserve it before stripping the HTML tags (36 silver + 29 copper -> 36s 29c).
+        var text = Regex.Replace(html,
+            @"<span\b[^>]*\bclass\s*=\s*[""']?money(?<unit>gold|silver|copper)\b[^>]*>(?<amount>[\d,.]+)</span\s*>",
+            match =>
+            {
+                var suffix = match.Groups["unit"].Value.ToLowerInvariant() switch
+                {
+                    "gold" => "g",
+                    "silver" => "s",
+                    _ => "c"
+                };
+                return match.Groups["amount"].Value + suffix;
+            }, RegexOptions.IgnoreCase);
+        text = Regex.Replace(text, @"<br\s*/?>", "\n", RegexOptions.IgnoreCase);
+        text = Regex.Replace(text, @"<table\b[^>]*>", "\n", RegexOptions.IgnoreCase);
+        // Spell tooltips often place a <div> immediately after the linked name
+        // (for example, "Boundless Light" followed by "Talent").
+        text = Regex.Replace(text, @"<div\b[^>]*>", "\n", RegexOptions.IgnoreCase);
         text = Regex.Replace(text, @"</(tr|table|p|div|li)>", "\n", RegexOptions.IgnoreCase);
         text = Regex.Replace(text, @"</(td|th)>", " ", RegexOptions.IgnoreCase);
         text = Regex.Replace(text, @"<!--.*?-->", string.Empty, RegexOptions.Singleline);
         text = Regex.Replace(text, @"<[^>]+>", string.Empty);
-        text = System.Net.WebUtility.HtmlDecode(text);
+        text = System.Net.WebUtility.HtmlDecode(text).Replace('\u00A0', ' ');
+        // Wowhead can put these extra fields directly after Sell Price on one HTML row.
+        text = Regex.Replace(text, @"[ \t]+(?=(?:Dropped by|Drop Chance):)", "\n", RegexOptions.IgnoreCase);
 
         var result = new List<string>();
         foreach (var rawLine in text.Split('\n'))

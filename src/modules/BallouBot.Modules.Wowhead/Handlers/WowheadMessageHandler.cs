@@ -8,6 +8,7 @@ using Discord.WebSocket;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using System.Text.RegularExpressions;
 
 namespace BallouBot.Modules.Wowhead.Handlers;
 
@@ -23,6 +24,16 @@ public class WowheadMessageHandler
 
     private const int MaxLookupsPerMessage = 3;
     private const int MaxDescriptionLength = 2048;
+    // Keep the two tooltip columns inside Discord's compact, copyable ANSI code block.
+    private const int TooltipWidth = 43;
+
+    private static readonly Regex SlotAndType = new(
+        @"^(?<left>Two-Hand|One-Hand|Main Hand|Off Hand|Held In Off-hand|Ranged|Head|Neck|Shoulder|Back|Chest|Wrist|Hands|Waist|Legs|Feet|Finger|Trinket|Shirt|Tabard)\s+(?<right>Axe|Sword|Mace|Dagger|Staff|Polearm|Fist Weapon|Bow|Crossbow|Gun|Wand|Thrown|Fishing Pole|Shield|Cloth|Leather|Mail|Plate|Miscellaneous)$",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static readonly Regex DamageAndSpeed = new(
+        @"^(?<left>.+? Damage)\s+(?<right>Speed\s+[\d.,]+)$",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     /// <summary>
     /// Initializes a new instance of the <see cref="WowheadMessageHandler"/> class.
@@ -143,16 +154,28 @@ public class WowheadMessageHandler
     /// </summary>
     internal static Embed BuildEmbed(WowheadEntity entity)
     {
-        var description = FormatTooltipForDiscord(entity);
+        // Item and spell names live inside the ANSI block. Items use their
+        // quality color; spells (including talents) use white.
+        var isItem = entity.Type.Equals("item", StringComparison.OrdinalIgnoreCase);
+        var isSpell = entity.Type.Equals("spell", StringComparison.OrdinalIgnoreCase);
+        var isColoredTooltip = isItem || isSpell;
+        var name = string.IsNullOrWhiteSpace(entity.Name) ? "Wowhead" : entity.Name;
+        var escapedName = name.Replace("\\", "\\\\").Replace("[", "\\[")
+            .Replace("]", "\\]").Replace("*", "\\*");
+        var heading = string.IsNullOrEmpty(entity.Url)
+            ? $"**{escapedName}**"
+            : $"**[{escapedName}]({entity.Url})**";
+        var pageLink = isColoredTooltip && !string.IsNullOrEmpty(entity.Url)
+            ? entity.Url
+            : string.Empty;
+        var reserved = isColoredTooltip ? pageLink.Length + (pageLink.Length > 0 ? 1 : 0) : heading.Length + 1;
+        var tooltip = FormatTooltipForDiscord(entity, MaxDescriptionLength - reserved);
+        var description = isColoredTooltip
+            ? string.IsNullOrEmpty(pageLink) ? tooltip : tooltip + "\n" + pageLink
+            : string.IsNullOrEmpty(tooltip) ? heading : heading + "\n" + tooltip;
 
         var builder = new EmbedBuilder()
-            .WithTitle(string.IsNullOrWhiteSpace(entity.Name) ? "Wowhead" : entity.Name)
-            .WithColor(QualityColor(entity.Quality));
-
-        if (!string.IsNullOrEmpty(entity.Url))
-        {
-            builder.WithUrl(entity.Url);
-        }
+            .WithColor(isSpell ? new Color(0xFFFFFF) : QualityColor(entity.Quality));
 
         if (!string.IsNullOrEmpty(entity.IconUrl))
         {
@@ -169,104 +192,151 @@ public class WowheadMessageHandler
 
     /// <summary>
     /// Formats a Wowhead tooltip into a compact Discord code block.
-    /// Removes hidden lines, merges related lines (speed + dps, drop source + chance),
-    /// and ANSI-colors item level (yellow) and equip effects (green).
+    /// Displays an item's quality-colored or a spell's white name once, then removes the duplicate
+    /// Wowhead HTML name, durability, and "Powered by Wowhead" lines.
+    /// Retains drop chance and sell price when Wowhead supplies them, and ANSI-colors
+    /// item level (yellow) and equip effects (green).
     /// </summary>
-    internal static string FormatTooltipForDiscord(WowheadEntity entity)
+    internal static string FormatTooltipForDiscord(WowheadEntity entity, int maxLength = MaxDescriptionLength)
     {
         var rawText = entity.TooltipText;
-        if (string.IsNullOrWhiteSpace(rawText))
+        var isItem = entity.Type.Equals("item", StringComparison.OrdinalIgnoreCase);
+        var isSpell = entity.Type.Equals("spell", StringComparison.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(rawText) && !isItem && !isSpell)
         {
             return string.Empty;
         }
 
-        var lines = rawText.Split('\n')
-            .Select(static l => l.Trim())
-            .Where(static l => l.Length > 0)
-            .ToList();
-
-        // Remove hidden lines.
-        var filtered = new List<string>();
-        foreach (var line in lines)
-        {
-            if (line.Equals(entity.Name, StringComparison.OrdinalIgnoreCase)) continue;
-            if (line.StartsWith("Durability ", StringComparison.OrdinalIgnoreCase)) continue;
-            if (line.StartsWith("Sell Price:", StringComparison.OrdinalIgnoreCase)) continue;
-            if (line.Equals("Powered by Wowhead", StringComparison.OrdinalIgnoreCase)) continue;
-            filtered.Add(line);
-        }
-
-        // Merge related lines.
-        var merged = new List<string>();
-        for (var i = 0; i < filtered.Count; i++)
-        {
-            var line = filtered[i];
-            var hasNext = i + 1 < filtered.Count;
-            var next = hasNext ? filtered[i + 1] : string.Empty;
-
-            // "Speed X" + "(Y damage per second)" -> "Speed X (Y damage per second)".
-            if (hasNext
-                && line.StartsWith("Speed ", StringComparison.OrdinalIgnoreCase)
-                && IsDpsLine(next))
-            {
-                merged.Add(line + " " + next);
-                i++;
-                continue;
-            }
-
-            // "Dropped by: X" + "Drop Chance: Y%" -> "Dropped By: X (Y%)".
-            if (hasNext
-                && line.StartsWith("Dropped by:", StringComparison.OrdinalIgnoreCase)
-                && next.StartsWith("Drop Chance:", StringComparison.OrdinalIgnoreCase))
-            {
-                var source = line["Dropped by:".Length..].Trim();
-                var chance = next["Drop Chance:".Length..].Trim();
-                merged.Add("Dropped By: " + source + " (" + chance + ")");
-                i++;
-                continue;
-            }
-
-            merged.Add(line);
-        }
-
-        // ANSI color: item level = yellow, equip/effects = green.
+        var lines = (rawText ?? string.Empty).Split('\n');
         var result = new List<string>();
-        foreach (var line in merged)
+        var tooltipWidth = TooltipWidth;
+        for (var i = 0; i < lines.Length - 1; i++)
         {
+            var source = lines[i].Trim();
+            var chance = lines[i + 1].Trim();
+            if (source.StartsWith("Dropped by:", StringComparison.OrdinalIgnoreCase)
+                && chance.StartsWith("Drop Chance:", StringComparison.OrdinalIgnoreCase))
+            {
+                tooltipWidth = Math.Max(tooltipWidth, Math.Min(60, source.Length + chance.Length + 2));
+            }
+        }
+
+        foreach (var rawLine in lines)
+        {
+            var line = rawLine.Trim();
+            if (line.Length == 0)
+            {
+                continue;
+            }
+
+            // Item and spell names appear as the first line of the ANSI block.
+            if (result.Count == 0 && !string.IsNullOrWhiteSpace(entity.Name)
+                && (line.StartsWith(entity.Name, StringComparison.OrdinalIgnoreCase)
+                    || (line.Length >= 4 && entity.Name.StartsWith(line, StringComparison.OrdinalIgnoreCase))))
+            {
+                // Wowhead sometimes appends the item level to the name's HTML row.
+                line = line.StartsWith(entity.Name, StringComparison.OrdinalIgnoreCase)
+                    ? line[entity.Name.Length..].Trim()
+                    : string.Empty;
+                if (line.Length == 0)
+                {
+                    continue;
+                }
+            }
+            if (line.StartsWith("Durability ", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+            if (line.Equals("Powered by Wowhead", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            // ANSI color: item level = yellow, equip/effects = green
             if (line.StartsWith("Item Level ", StringComparison.OrdinalIgnoreCase))
             {
-                result.Add("\u001b[33m" + line + "\u001b[0m");
+                result.Add($"\u001b[33m{line}\u001b[0m");
             }
             else if (line.StartsWith("Equip: ", StringComparison.OrdinalIgnoreCase)
                      || line.StartsWith("Use: ", StringComparison.OrdinalIgnoreCase)
                      || line.StartsWith("Chance on hit: ", StringComparison.OrdinalIgnoreCase))
             {
-                result.Add("\u001b[32m" + line + "\u001b[0m");
+                result.Add($"\u001b[32m{line}\u001b[0m");
             }
             else
             {
-                result.Add(line);
+                if (line.StartsWith("Drop Chance:", StringComparison.OrdinalIgnoreCase)
+                    && result.Count > 0
+                    && result[^1].StartsWith("Dropped by:", StringComparison.OrdinalIgnoreCase)
+                    && result[^1].Length + line.Length + 2 <= tooltipWidth)
+                {
+                    result[^1] = AlignRight(result[^1], line, tooltipWidth);
+                }
+                else
+                {
+                    result.Add(AlignTooltipColumns(line, tooltipWidth));
+                }
             }
         }
 
-        var formatted = string.Join("\n", result);
-        var wrapperOverhead = 14;
-        if (formatted.Length > MaxDescriptionLength - wrapperOverhead)
+        if (isItem || isSpell)
         {
-            formatted = formatted[..(MaxDescriptionLength - wrapperOverhead - 1)] + "…";
+            var name = string.IsNullOrWhiteSpace(entity.Name) ? (isItem ? "Item" : "Spell") : entity.Name;
+            var rgb = isItem && entity.Quality is >= 0 and <= 7
+                ? QualityColor(entity.Quality).RawValue : 0xFFFFFFu;
+            // Palette first for older Discord renderers; RGB overrides it where
+            // true-color ANSI is supported. SGR 38 changes only the foreground.
+            result.Insert(0, $"\u001b[1;{(isSpell ? 37 : QualityAnsiColor(entity.Quality))}m" +
+                $"\u001b[38;2;{(rgb >> 16) & 0xFF};{(rgb >> 8) & 0xFF};{rgb & 0xFF}m{name}\u001b[0m");
+        }
+
+        var formatted = string.Join("\n", result);
+        var wrapperOverhead = 14; // ```ansi\n + \n```
+        if (formatted.Length > maxLength - wrapperOverhead)
+        {
+            formatted = formatted[..(maxLength - wrapperOverhead - 1)] + "…";
         }
         return "```ansi\n" + formatted + "\n```";
     }
 
     /// <summary>
-    /// Returns true when a line looks like a DPS summary, e.g. "(27.12 damage per second)".
+    /// Restores the right-hand column in item tooltip rows flattened by the HTML converter.
+    /// Monospaced code blocks keep the spacing and let users select/copy the item text.
     /// </summary>
-    private static bool IsDpsLine(string line)
+    internal static string AlignTooltipColumns(string line, int width = TooltipWidth)
     {
-        return line.StartsWith('(')
-            && line.EndsWith(')')
-            && line.Contains("damage per second", StringComparison.OrdinalIgnoreCase);
+        var match = DamageAndSpeed.Match(line);
+        if (!match.Success)
+        {
+            match = SlotAndType.Match(line);
+        }
+
+        if (!match.Success)
+        {
+            return line;
+        }
+
+        var left = match.Groups["left"].Value;
+        var right = match.Groups["right"].Value;
+        return AlignRight(left, right, width);
     }
+
+    private static string AlignRight(string left, string right, int width) =>
+        left + new string(' ', Math.Max(1, width - left.Length - right.Length)) + right;
+
+    // The first SGR sequence is a color fallback for clients without RGB ANSI.
+    internal static int QualityAnsiColor(int? quality) => quality switch
+    {
+        0 => 30, // Poor: gray
+        1 => 37, // Common: white
+        2 => 32, // Uncommon: green
+        3 => 34, // Rare: blue
+        4 => 35, // Epic: purple/magenta
+        5 => 33, // Legendary: closest available yellow/gold
+        6 => 33, // Artifact: closest available yellow/gold
+        7 => 36, // Heirloom: cyan
+        _ => 37
+    };
 
     /// <summary>
     /// Maps a Wowhead quality index to its associated Discord colour.
