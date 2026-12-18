@@ -26,4 +26,7 @@
     <Project Path="tests/BallouBot.Modules.RandomRichard.Tests/BallouBot.Modules.RandomRichard.Tests.csproj" />
     <Project Path="tests/BallouBot.Modules.Welcome.Tests/BallouBot.Modules.Welcome.Tests.csproj" />
   </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/BallouBot.Tools.WowheadPreview/BallouBot.Tools.WowheadPreview.csproj" />
+  </Folder>
 </Solution>

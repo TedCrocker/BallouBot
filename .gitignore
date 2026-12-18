@@ -43,3 +43,7 @@ logs/
 Thumbs.db
 .DS_Store
 balloubot-output.log
+
+# Wowhead preview tool output
+wowhead-preview.html
+tools/live.html

@@ -155,6 +155,36 @@ Then have the watched user post a factual claim in the monitored channel; the bo
 ```
 Then post a message like `Anyone have [Thunderfury, Blessed Blade of the Windseeker]?` in the configured channel to see the tooltip expansion.
 
+#### Previewing Wowhead tooltips without Discord
+
+`tools/BallouBot.Tools.WowheadPreview` runs the bot's real tooltip formatting and renders the embed as an HTML page that mimics Discord's look (quality colour border, icon, coloured ANSI text). No bot token needed.
+
+```bash
+# Render the saved samples in tools/BallouBot.Tools.WowheadPreview/samples/*.json (offline)
+dotnet run --project tools/BallouBot.Tools.WowheadPreview
+
+# Render a specific sample file
+dotnet run --project tools/BallouBot.Tools.WowheadPreview -- path/to/sample.json
+
+# Fetch real tooltips from Wowhead by name
+dotnet run --project tools/BallouBot.Tools.WowheadPreview -- --live "Thunderfury" "Lazy Peons"
+```
+
+Run these from the repo root. You only need the .NET 10 SDK (`--live` also needs internet). Note the `--` before the tool's own options; without it `dotnet` tries to read them as its own flags.
+
+Options:
+- `--no-open` skips launching the browser.
+- `--out file.html` chooses the output path (default `wowhead-preview.html` in the current directory, git-ignored).
+- `--live` searches by name the way the bot does, so a short name like `Thunderfury` may match a spell instead of the sword. Use the full name for a specific item.
+
+Iterating on the look:
+1. Edit `src/modules/BallouBot.Modules.Wowhead/Handlers/WowheadMessageHandler.cs` (`FormatTooltipForDiscord` for the text, `BuildEmbed` for title, colour and thumbnail).
+2. Re-run the command (it rebuilds automatically) and refresh the browser tab. The formatted text is also printed to the console.
+
+Testing your own tooltip: copy `samples/thunderfury.json`, edit its fields (`type`, `id`, `name`, `quality` 0-7, `icon`, `tooltipHtml`), and pass the file path as shown above. Quality 0-7 maps to Poor, Common, Uncommon, Rare, Epic, Legendary, Artifact and Heirloom colours.
+
+The HTML is an approximation of Discord, so do a final check in Discord itself. Formatting logic is also covered by the automated Wowhead tests (`dotnet test --project tests/BallouBot.Modules.Wowhead.Tests/BallouBot.Modules.Wowhead.Tests.csproj`).
+
 ### Error Notify
 ```
 /balloubot errornotify user:@admin

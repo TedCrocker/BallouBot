@@ -41,6 +41,9 @@ BallouBot is a modular Discord bot built with **.NET 10**, **Discord.Net 3.20.2*
 | Error Notify | `errornotify` | `/balloubot errornotify @user` | DMs admins on bot errors |
 | Wowhead | `wowhead` | `/wowhead` | Expands `[bracketed]` names (items, quests, NPCs, spells, etc.) into WoW: Forever tooltips in a configured channel |
 
+### Tools
+- `tools/BallouBot.Tools.WowheadPreview/` — console app that renders Wowhead tooltip embeds to an HTML file (offline `samples/*.json` or `--live "name"`) using the module's real `BuildEmbed`. The Wowhead module exposes internals to it via `InternalsVisibleTo`. Not part of the Docker build.
+
 ## Conventions
 - Always use **scoped DbContext** from event handlers (`using var scope = context.Services.CreateScope()`)
 - Slash commands use **ephemeral responses** for configuration/admin commands

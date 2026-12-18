@@ -9,6 +9,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="BallouBot.Modules.Wowhead.Tests" />
+    <InternalsVisibleTo Include="BallouBot.Tools.WowheadPreview" />
   </ItemGroup>
 
   <ItemGroup>

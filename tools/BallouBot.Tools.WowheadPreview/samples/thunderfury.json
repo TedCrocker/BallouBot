@@ -1,0 +1,8 @@
+{
+  "type": "item",
+  "id": 19019,
+  "name": "Thunderfury, Blessed Blade of the Windseeker",
+  "quality": 5,
+  "icon": "inv_sword_39",
+  "tooltipHtml": "<table><tr><td><b class=\"q5\">Thunderfury, Blessed Blade of the Windseeker</b><br />Binds when picked up<br /><table width=\"100%\"><tr><td>One-Hand</td><th>Sword</th></tr></table><table width=\"100%\"><tr><td>69 - 129 Damage</td><th>Speed 1.90</th></tr></table>(52.11 damage per second)<br /><span class=\"q2\">+5 Nature Resistance</span><br />Durability 120 / 120<br />Requires Level 60<br /><span class=\"q2\">Equip: Improves your chance to get a critical strike by 3%.</span><br /><span class=\"q2\">Chance on hit: Blasts your enemy with Lightning, dealing 300 Nature damage.</span><br />Item Level 80<br />Sell Price: 10g<br />Dropped by: Garr<br />Drop Chance: 3%</td></tr></table>"
+}
