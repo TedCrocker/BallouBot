@@ -21,7 +21,7 @@ public class WowheadModule : IModule
     public string Name => "Wowhead Links";
 
     /// <inheritdoc />
-    public string Description => "Expands [bracketed] names (items, quests, NPCs, spells, and more) into WoW: Forever tooltips in a configured channel.";
+    public string Description => "Expands [bracketed] names and pasted Wowhead links (items, quests, NPCs, spells, and more) into WoW: Forever tooltips in a configured channel.";
 
     /// <inheritdoc />
     public string Version => "1.0.0";
@@ -43,7 +43,7 @@ public class WowheadModule : IModule
 
         var service = new WowheadService(_httpClient, context.GetLogger<WowheadService>());
 
-        // Watch messages for [bracketed] lookups in the configured channel.
+        // Watch messages for [bracketed] lookups and pasted Wowhead links in the configured channel.
         _messageHandler = new WowheadMessageHandler(context, service);
         context.Client.MessageReceived += _messageHandler.HandleMessageReceivedAsync;
 

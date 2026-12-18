@@ -13,8 +13,8 @@ using System.Text.RegularExpressions;
 namespace BallouBot.Modules.Wowhead.Handlers;
 
 /// <summary>
-/// Handles incoming messages, expanding [bracketed] item/quest names into Wowhead
-/// tooltip embeds when posted in a guild's configured channel.
+/// Handles incoming messages, expanding [bracketed] names and pasted Wowhead links
+/// into Wowhead tooltip embeds when posted in a guild's configured channel.
 /// </summary>
 public class WowheadMessageHandler
 {
@@ -66,10 +66,13 @@ public class WowheadMessageHandler
                 return;
             }
 
-            // Only act when the message actually contains [bracketed] lookups, so ordinary
-            // messages never trigger a config/log check.
-            var queries = WowheadService.ExtractBracketQueries(message.Content);
-            if (queries.Count == 0)
+            // Only act when the message actually contains [bracketed] lookups or pasted
+            // Wowhead links, so ordinary messages never trigger a config/log check.
+            var queries = WowheadService.ExtractBracketQueries(message.Content)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            var links = WowheadService.ExtractWowheadLinks(message.Content);
+            if (queries.Count == 0 && links.Count == 0)
             {
                 return;
             }
@@ -99,16 +102,20 @@ public class WowheadMessageHandler
                 return;
             }
 
+            // [Bracketed] names first, then pasted links; one shared cap per message.
             var lookups = queries
-                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Select(q => (Label: q, Lookup: (Func<Task<WowheadEntity?>>)(() => _service.LookupAsync(q))))
+                .Concat(links.Select(l => (
+                    Label: $"{l.Type}={l.Id}",
+                    Lookup: (Func<Task<WowheadEntity?>>)(() => _service.LookupByIdAsync(l.Type, l.Id)))))
                 .Take(MaxLookupsPerMessage);
 
-            foreach (var query in lookups)
+            foreach (var (label, lookup) in lookups)
             {
-                var entity = await _service.LookupAsync(query);
+                var entity = await lookup();
                 if (entity is null)
                 {
-                    _logger.LogInformation("Wowhead: no match found for '{Query}'.", query);
+                    _logger.LogInformation("Wowhead: no match found for '{Query}'.", label);
                     continue;
                 }
 

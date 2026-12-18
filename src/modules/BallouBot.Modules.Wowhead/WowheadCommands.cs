@@ -41,7 +41,7 @@ public class WowheadCommands
                 .WithDefaultMemberPermissions(GuildPermission.ManageGuild)
                 .AddOption(new SlashCommandOptionBuilder()
                     .WithName("channel")
-                    .WithDescription("Set the channel to watch for [bracketed] lookups.")
+                    .WithDescription("Set the channel to watch for [bracketed] lookups and Wowhead links.")
                     .WithType(ApplicationCommandOptionType.SubCommand)
                     .AddOption("target", ApplicationCommandOptionType.Channel, "The channel to watch.", isRequired: true))
                 .AddOption(new SlashCommandOptionBuilder()
