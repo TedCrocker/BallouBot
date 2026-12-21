@@ -1,5 +1,4 @@
 using BallouBot.Core;
-using BallouBot.Core.Entities;
 using BallouBot.Data;
 using BallouBot.Modules.Wowhead.Models;
 using BallouBot.Modules.Wowhead.Services;
@@ -63,7 +62,8 @@ public class WowheadMessageHandler
     {
         try
         {
-            if (message.Author.IsBot || message.Author.Id == _context.Client.CurrentUser?.Id)
+            // Ignore every bot and webhook, including BallouBot's own tooltips.
+            if (message.Author.IsBot || message.Author.IsWebhook)
             {
                 return;
             }
@@ -94,14 +94,6 @@ public class WowheadMessageHandler
                 return;
             }
 
-            // Webhook messages need not have IsBot=true. Ignore only the webhook
-            // configured to send our own tooltips, not user/guild-chat webhooks.
-            if (message.Author is SocketWebhookUser webhookUser
-                && IsConfiguredWebhook(webhookUser.WebhookId, config.WebhookUrl))
-            {
-                return;
-            }
-
             if (!config.IsEnabled)
             {
                 _logger.LogWarning("Wowhead: lookup in guild {GuildId} but the module is disabled.", guildChannel.Guild.Id);
@@ -114,7 +106,7 @@ public class WowheadMessageHandler
                 return;
             }
 
-            var entities = await ResolveEntitiesAsync(_service, links, queries);
+            var entities = await ResolveEntitiesAsync(_service, links, queries, _logger);
 
             foreach (var entity in entities)
             {
@@ -141,7 +133,7 @@ public class WowheadMessageHandler
     }
 
     internal static async Task<List<WowheadEntity>> ResolveEntitiesAsync(
-        WowheadService service, IEnumerable<(string Type, long Id)> links, IEnumerable<string> queries)
+        WowheadService service, IEnumerable<(string Type, long Id)> links, IEnumerable<string> queries, ILogger? logger = null)
     {
         var entities = new List<WowheadEntity>();
         var seen = new HashSet<(string Type, long Id)>();
@@ -153,7 +145,13 @@ public class WowheadMessageHandler
         {
             if (entities.Count >= MaxLookupsPerMessage) break;
             var entity = await service.LookupByIdAsync(type, id);
-            if (entity is null || !seen.Add((entity.Type, entity.Id))) continue;
+            if (entity is null)
+            {
+                logger?.LogInformation("Wowhead: no match found for {Type}={Id}.", type, id);
+                continue;
+            }
+
+            if (!seen.Add((entity.Type, entity.Id))) continue;
             entities.Add(entity);
             linkedNames.Add(entity.Name);
         }
@@ -165,6 +163,7 @@ public class WowheadMessageHandler
             var entity = await service.LookupAsync(query);
             if (entity is null)
             {
+                logger?.LogInformation("Wowhead: no match found for '{Query}'.", query);
                 continue;
             }
 
@@ -172,24 +171,6 @@ public class WowheadMessageHandler
         }
 
         return entities;
-    }
-
-    /// <summary>
-    /// Compares a webhook author with the webhook configured to send tooltips.
-    /// </summary>
-    internal static bool IsConfiguredWebhook(ulong webhookId, string? webhookUrl)
-    {
-        if (string.IsNullOrWhiteSpace(webhookUrl)
-            || !Uri.TryCreate(webhookUrl, UriKind.Absolute, out var uri)
-            || !string.Equals(uri.Scheme, "https", StringComparison.OrdinalIgnoreCase)
-            || (uri.Host != "discord.com" && uri.Host != "discordapp.com"))
-        {
-            return false;
-        }
-
-        var parts = uri.AbsolutePath.Trim('/').Split('/');
-        return parts.Length >= 4 && parts[0] == "api" && parts[1] == "webhooks"
-            && ulong.TryParse(parts[2], out var configuredId) && configuredId == webhookId;
     }
 
     /// <summary>

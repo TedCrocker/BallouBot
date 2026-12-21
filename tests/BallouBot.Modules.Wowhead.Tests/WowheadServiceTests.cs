@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using BallouBot.Modules.Wowhead.Handlers;
 using BallouBot.Modules.Wowhead.Services;
 using Microsoft.Extensions.Logging;
 using Moq;
@@ -248,6 +249,75 @@ public class WowheadServiceTests
         var service = CreateService(new StubHttpMessageHandler());
         await Assert.That(await service.LookupAsync("   ")).IsNull();
         await Assert.That(await service.LookupAsync(null)).IsNull();
+    }
+
+    [Test]
+    public async Task ExtractWowheadLinks_FindsForeverAndPlainUrls()
+    {
+        var links = WowheadService.ExtractWowheadLinks(
+            "look https://www.wowhead.com/forever/item=19019/thunderfury and " +
+            "http://wowhead.com/quest=5441 or [x](https://WWW.WOWHEAD.COM/SPELL=1326550?y=1)");
+
+        await Assert.That(links.Count).IsEqualTo(3);
+        await Assert.That(links[0]).IsEqualTo(("item", 19019L));
+        await Assert.That(links[1]).IsEqualTo(("quest", 5441L));
+        await Assert.That(links[2]).IsEqualTo(("spell", 1326550L));
+    }
+
+    [Test]
+    public async Task ExtractWowheadLinks_IgnoresOtherSitesAndUnsupportedTypes()
+    {
+        await Assert.That(WowheadService.ExtractWowheadLinks(null).Count).IsEqualTo(0);
+        await Assert.That(WowheadService.ExtractWowheadLinks("https://example.com/item=19019").Count).IsEqualTo(0);
+        await Assert.That(WowheadService.ExtractWowheadLinks("https://www.wowhead.com/guide=123").Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task LookupByIdAsync_FetchesTooltipWithoutSearch()
+    {
+        var entity = await CreateService(new StubHttpMessageHandler { SearchJson = "{}" }).LookupByIdAsync("ITEM", 19019);
+
+        await Assert.That(entity).IsNotNull();
+        await Assert.That(entity!.Type).IsEqualTo("item");
+        await Assert.That(entity.Id).IsEqualTo(19019);
+        await Assert.That(entity.Name).IsEqualTo("Thunderfury, Blessed Blade of the Windseeker");
+        await Assert.That(entity.Url).IsEqualTo("https://www.wowhead.com/forever/item=19019");
+    }
+
+    [Test]
+    public async Task LookupByIdAsync_RejectsUnsupportedTypeAndBadId()
+    {
+        var service = CreateService(new StubHttpMessageHandler());
+
+        await Assert.That(await service.LookupByIdAsync("guide", 1)).IsNull();
+        await Assert.That(await service.LookupByIdAsync("item", 0)).IsNull();
+    }
+
+    [Test]
+    public async Task ResolveEntities_LinkTakesPrecedenceOverSameNameAndDeduplicates()
+    {
+        var service = CreateService(new StubHttpMessageHandler());
+
+        var entities = await WowheadMessageHandler.ResolveEntitiesAsync(
+            service,
+            [("item", 19019L), ("item", 19019L)],
+            ["Thunderfury, Blessed Blade of the Windseeker", "Thunderfury"]);
+
+        await Assert.That(entities.Count).IsEqualTo(1);
+        await Assert.That(entities[0].Id).IsEqualTo(19019);
+    }
+
+    [Test]
+    public async Task ResolveEntities_CapsLookupsPerMessage()
+    {
+        var service = CreateService(new StubHttpMessageHandler());
+
+        var entities = await WowheadMessageHandler.ResolveEntitiesAsync(
+            service,
+            [("item", 19019L), ("quest", 5441L), ("npc", 448L), ("spell", 1326550L)],
+            ["Thunderfury"]);
+
+        await Assert.That(entities.Count).IsEqualTo(3);
     }
 
     private static WowheadService CreateService(HttpMessageHandler handler)
