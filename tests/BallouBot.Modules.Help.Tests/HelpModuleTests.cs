@@ -138,3 +138,43 @@ public class ChunkTextTests
         }
     }
 }
+
+/// <summary>
+/// Tests for build identification shown in the startup log, /version and /balloubot help.
+/// </summary>
+public class BuildInfoTests
+{
+    [Test]
+    public async Task Describe_ShowsShortCommitAndUtcBuildTime()
+    {
+        var date = BallouBot.Core.BuildInfo.ParseDate("2026-12-18T21:52:07Z");
+        var text = BallouBot.Core.BuildInfo.Describe("9aa5b0853e2f19fb1111f5ad2cf67223de62c85c", date);
+
+        await Assert.That(text).IsEqualTo("BallouBot 9aa5b08 (built 2026-12-18 21:52 UTC)");
+    }
+
+    [Test]
+    public async Task Describe_ReportsDevBuildWithoutCommit()
+    {
+        await Assert.That(BallouBot.Core.BuildInfo.Describe(null, null)).IsEqualTo("BallouBot dev build");
+        await Assert.That(BallouBot.Core.BuildInfo.ParseDate("")).IsNull();
+        await Assert.That(BallouBot.Core.BuildInfo.ParseDate("not a date")).IsNull();
+    }
+
+    [Test]
+    public async Task GetCommitUrl_NeedsRepositoryAndCommit()
+    {
+        await Assert.That(BallouBot.Core.BuildInfo.GetCommitUrl("TedCrocker/BallouBot", "abc123"))
+            .IsEqualTo("https://github.com/TedCrocker/BallouBot/commit/abc123");
+        await Assert.That(BallouBot.Core.BuildInfo.GetCommitUrl(null, "abc123")).IsNull();
+        await Assert.That(BallouBot.Core.BuildInfo.GetCommitUrl("TedCrocker/BallouBot", null)).IsNull();
+    }
+
+    [Test]
+    public async Task BuildVersionMessage_AddsCommitLinkWhenKnown()
+    {
+        await Assert.That(HelpModule.BuildVersionMessage("BallouBot dev build", null)).IsEqualTo("🤖 BallouBot dev build");
+        await Assert.That(HelpModule.BuildVersionMessage("BallouBot 9aa5b08", "https://github.com/o/r/commit/9aa5b08"))
+            .IsEqualTo("🤖 BallouBot 9aa5b08\n<https://github.com/o/r/commit/9aa5b08>");
+    }
+}

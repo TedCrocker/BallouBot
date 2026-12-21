@@ -75,11 +75,16 @@ public class HelpModule : IModule
                         "The user to toggle error notifications for.", isRequired: true));
 
             var builtCommand = command.Build();
+            var versionCommand = new SlashCommandBuilder()
+                .WithName("version")
+                .WithDescription("Show which BallouBot build is running.")
+                .Build();
             foreach (var guild in _context!.Client.Guilds)
             {
                 await guild.CreateApplicationCommandAsync(builtCommand);
+                await guild.CreateApplicationCommandAsync(versionCommand);
             }
-            _logger?.LogInformation("Registered /balloubot help command on {Count} guild(s).", _context.Client.Guilds.Count);
+            _logger?.LogInformation("Registered /balloubot help and /version commands on {Count} guild(s).", _context.Client.Guilds.Count);
         }
         catch (Exception ex)
         {
@@ -89,6 +94,12 @@ public class HelpModule : IModule
 
     private async Task OnSlashCommandAsync(SocketSlashCommand command)
     {
+        if (command.CommandName == "version")
+        {
+            await command.RespondAsync(BuildVersionMessage(BuildInfo.Description, BuildInfo.CommitUrl), ephemeral: true);
+            return;
+        }
+
         if (command.CommandName != "balloubot") return;
 
         var subCommand = command.Data.Options.FirstOrDefault();
@@ -140,7 +151,7 @@ public class HelpModule : IModule
             .WithDescription($"BallouBot has **{modules.Count}** module(s) loaded with **{visibleCommands.Count}** command(s) available to you.")
             .WithColor(new Color(0x5865F2)) // Discord blurple
             .WithCurrentTimestamp()
-            .WithFooter("Use /balloubot help to see this message again");
+            .WithFooter($"{BuildInfo.Description} · Use /balloubot help to see this message again");
 
         // Add a section for each module
         foreach (var module in modules.OrderBy(m => m.Name))
@@ -208,6 +219,12 @@ public class HelpModule : IModule
 
         await command.RespondAsync(embed: embed.Build(), ephemeral: true);
     }
+
+    /// <summary>
+    /// Builds the /version reply: the build description, plus a link to the commit when known.
+    /// </summary>
+    internal static string BuildVersionMessage(string description, string? commitUrl) =>
+        commitUrl is null ? $"🤖 {description}" : $"🤖 {description}\n<{commitUrl}>";
 
     /// <summary>
     /// Determines whether a user can see a command based on its DefaultMemberPermissions.
