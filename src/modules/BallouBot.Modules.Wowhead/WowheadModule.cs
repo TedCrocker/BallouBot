@@ -7,13 +7,12 @@ using Microsoft.Extensions.Logging;
 namespace BallouBot.Modules.Wowhead;
 
 /// <summary>
-/// Wowhead module — watches a configured channel for bracketed names or Wowhead URLs
-/// and replies with the matching tooltip as a Discord embed.
+/// Wowhead module — watches a configured channel for messages containing [bracketed]
+/// item or quest names and replies with the matching Wowhead tooltip as a Discord embed.
 /// </summary>
 [BotModule("wowhead")]
 public class WowheadModule : IModule
 {
-    private IModuleContext? _context;
     private HttpClient? _httpClient;
     private WowheadMessageHandler? _messageHandler;
     private WowheadCommands? _commands;
@@ -22,7 +21,7 @@ public class WowheadModule : IModule
     public string Name => "Wowhead Links";
 
     /// <inheritdoc />
-    public string Description => "Expands bracketed names and Wowhead URLs into WoW: Forever tooltips in a configured channel.";
+    public string Description => "Expands [bracketed] names (items, quests, NPCs, spells, and more) into WoW: Forever tooltips in a configured channel.";
 
     /// <inheritdoc />
     public string Version => "1.0.0";
@@ -36,71 +35,39 @@ public class WowheadModule : IModule
     /// <inheritdoc />
     public async Task InitializeAsync(IModuleContext context)
     {
-        if (_context is not null)
-        {
-            return;
-        }
-
-        _context = context;
         var logger = context.GetLogger<WowheadModule>();
 
-        try
+        _httpClient = new HttpClient();
+        _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("BallouBot/1.0 (Discord Bot; Wowhead Module)");
+        _httpClient.Timeout = TimeSpan.FromSeconds(15);
+
+        var service = new WowheadService(_httpClient, context.GetLogger<WowheadService>());
+
+        // Watch messages for [bracketed] lookups in the configured channel.
+        _messageHandler = new WowheadMessageHandler(context, service);
+        context.Client.MessageReceived += _messageHandler.HandleMessageReceivedAsync;
+
+        // Register slash commands for configuration and manual lookup.
+        _commands = new WowheadCommands(context, service);
+        context.Client.SlashCommandExecuted += _commands.HandleSlashCommandAsync;
+        context.Client.Ready += async () => await _commands.RegisterCommandsAsync();
+
+        // If the client is already connected (Ready already fired), register commands now.
+        if (context.Client.ConnectionState == Discord.ConnectionState.Connected)
         {
-            _httpClient = new HttpClient();
-            _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("BallouBot/1.0 (Discord Bot; Wowhead Module)");
-            _httpClient.Timeout = TimeSpan.FromSeconds(15);
-
-            var service = new WowheadService(_httpClient, context.GetLogger<WowheadService>());
-
-            // Watch messages for bracketed names and direct Wowhead URLs.
-            _messageHandler = new WowheadMessageHandler(context, service);
-            context.Client.MessageReceived += _messageHandler.HandleMessageReceivedAsync;
-
-            // Register slash commands for configuration and manual lookup.
-            _commands = new WowheadCommands(context, service);
-            context.Client.SlashCommandExecuted += _commands.HandleSlashCommandAsync;
-            context.Client.Ready += OnClientReadyAsync;
-
-            // If the client is already connected (Ready already fired), register commands now.
-            if (context.Client.ConnectionState == Discord.ConnectionState.Connected)
-            {
-                await _commands.RegisterCommandsAsync();
-            }
-
-            logger.LogInformation("Wowhead module initialized.");
+            await _commands.RegisterCommandsAsync();
         }
-        catch
-        {
-            await ShutdownAsync();
-            throw;
-        }
+
+        logger.LogInformation("Wowhead module initialized.");
     }
-
-    private Task OnClientReadyAsync() => _commands?.RegisterCommandsAsync() ?? Task.CompletedTask;
 
     /// <inheritdoc />
     public Task ShutdownAsync()
     {
-        if (_context is not null)
-        {
-            if (_messageHandler is not null)
-            {
-                _context.Client.MessageReceived -= _messageHandler.HandleMessageReceivedAsync;
-            }
-
-            if (_commands is not null)
-            {
-                _context.Client.SlashCommandExecuted -= _commands.HandleSlashCommandAsync;
-            }
-
-            _context.Client.Ready -= OnClientReadyAsync;
-        }
-
         _httpClient?.Dispose();
         _httpClient = null;
         _messageHandler = null;
         _commands = null;
-        _context = null;
         return Task.CompletedTask;
     }
 }

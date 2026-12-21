@@ -1,5 +1,4 @@
 using BallouBot.Core;
-using BallouBot.Core.Entities;
 using BallouBot.Data;
 using BallouBot.Modules.Wowhead.Models;
 using BallouBot.Modules.Wowhead.Services;
@@ -14,7 +13,7 @@ using System.Text.RegularExpressions;
 namespace BallouBot.Modules.Wowhead.Handlers;
 
 /// <summary>
-/// Handles incoming messages, expanding bracketed names and Wowhead page URLs into
+/// Handles incoming messages, expanding [bracketed] item/quest names into Wowhead
 /// tooltip embeds when posted in a guild's configured channel.
 /// </summary>
 public class WowheadMessageHandler
@@ -40,12 +39,6 @@ public class WowheadMessageHandler
         @"^(?<left>.+? Damage)\s+(?<right>Speed\s+[\d.,]+)$",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-    private static readonly Regex DamageOnly = new(
-        @"^.+? Damage$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-    private static readonly Regex SpeedOnly = new(
-        @"^Speed\s+[\d.,]+$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
     /// <summary>
     /// Initializes a new instance of the <see cref="WowheadMessageHandler"/> class.
     /// </summary>
@@ -63,7 +56,7 @@ public class WowheadMessageHandler
     {
         try
         {
-            if (message.Author.IsBot || message.Author.Id == _context.Client.CurrentUser?.Id)
+            if (message.Author.IsBot)
             {
                 return;
             }
@@ -73,10 +66,10 @@ public class WowheadMessageHandler
                 return;
             }
 
-            // Read the user's message text, never URLs in the embeds we post.
+            // Only act when the message actually contains [bracketed] lookups, so ordinary
+            // messages never trigger a config/log check.
             var queries = WowheadService.ExtractBracketQueries(message.Content);
-            var links = WowheadService.ExtractWowheadLinks(message.Content);
-            if (queries.Count == 0 && links.Count == 0)
+            if (queries.Count == 0)
             {
                 return;
             }
@@ -90,34 +83,35 @@ public class WowheadMessageHandler
 
             if (config is null)
             {
-                _logger.LogWarning("Wowhead: lookup in guild {GuildId} but the module has no config (run /wowhead channel).", guildChannel.Guild.Id);
-                return;
-            }
-
-            // Webhook messages need not have IsBot=true. Ignore only the webhook
-            // configured to send our own tooltips, not user/guild-chat webhooks.
-            if (message.Author is SocketWebhookUser webhookUser
-                && IsConfiguredWebhook(webhookUser.WebhookId, config.WebhookUrl))
-            {
+                _logger.LogWarning("Wowhead: [bracketed] lookup in guild {GuildId} but the module has no config (run /wowhead channel).", guildChannel.Guild.Id);
                 return;
             }
 
             if (!config.IsEnabled)
             {
-                _logger.LogWarning("Wowhead: lookup in guild {GuildId} but the module is disabled.", guildChannel.Guild.Id);
+                _logger.LogWarning("Wowhead: [bracketed] lookup in guild {GuildId} but the module is disabled.", guildChannel.Guild.Id);
                 return;
             }
 
             if (config.ChannelId != guildChannel.Id)
             {
-                _logger.LogWarning("Wowhead: lookup in channel {ChannelId}, but the configured channel is {ConfiguredChannelId}.", guildChannel.Id, config.ChannelId);
+                _logger.LogWarning("Wowhead: [bracketed] lookup in channel {ChannelId}, but the configured channel is {ConfiguredChannelId}.", guildChannel.Id, config.ChannelId);
                 return;
             }
 
-            var entities = await ResolveEntitiesAsync(_service, links, queries);
+            var lookups = queries
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Take(MaxLookupsPerMessage);
 
-            foreach (var entity in entities)
+            foreach (var query in lookups)
             {
+                var entity = await _service.LookupAsync(query);
+                if (entity is null)
+                {
+                    _logger.LogInformation("Wowhead: no match found for '{Query}'.", query);
+                    continue;
+                }
+
                 var embed = BuildEmbed(entity);
 
                 if (!string.IsNullOrEmpty(config.WebhookUrl))
@@ -138,58 +132,6 @@ public class WowheadMessageHandler
         {
             _logger.LogError(ex, "Error handling message in Wowhead module.");
         }
-    }
-
-    internal static async Task<List<WowheadEntity>> ResolveEntitiesAsync(
-        WowheadService service, IEnumerable<(string Type, long Id)> links, IEnumerable<string> queries)
-    {
-        var entities = new List<WowheadEntity>();
-        var seen = new HashSet<(string Type, long Id)>();
-        var linkedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-        // Direct URLs identify the exact item/spell and take precedence over
-        // a bracketed name in the same message (including Markdown links).
-        foreach (var (type, id) in links.Distinct())
-        {
-            if (entities.Count >= MaxLookupsPerMessage) break;
-            var entity = await service.LookupByIdAsync(type, id);
-            if (entity is null || !seen.Add((entity.Type, entity.Id))) continue;
-            entities.Add(entity);
-            linkedNames.Add(entity.Name);
-        }
-
-        foreach (var query in queries.Distinct(StringComparer.OrdinalIgnoreCase))
-        {
-            if (entities.Count >= MaxLookupsPerMessage) break;
-            if (linkedNames.Contains(query)) continue;
-            var entity = await service.LookupAsync(query);
-            if (entity is null)
-            {
-                continue;
-            }
-
-            if (seen.Add((entity.Type, entity.Id))) entities.Add(entity);
-        }
-
-        return entities;
-    }
-
-    /// <summary>
-    /// Compares a webhook author with the webhook configured to send tooltips.
-    /// </summary>
-    internal static bool IsConfiguredWebhook(ulong webhookId, string? webhookUrl)
-    {
-        if (string.IsNullOrWhiteSpace(webhookUrl)
-            || !Uri.TryCreate(webhookUrl, UriKind.Absolute, out var uri)
-            || !string.Equals(uri.Scheme, "https", StringComparison.OrdinalIgnoreCase)
-            || (uri.Host != "discord.com" && uri.Host != "discordapp.com"))
-        {
-            return false;
-        }
-
-        var parts = uri.AbsolutePath.Trim('/').Split('/');
-        return parts.Length >= 4 && parts[0] == "api" && parts[1] == "webhooks"
-            && ulong.TryParse(parts[2], out var configuredId) && configuredId == webhookId;
     }
 
     /// <summary>
@@ -317,38 +259,18 @@ public class WowheadMessageHandler
             }
             else
             {
-                if (SpeedOnly.IsMatch(line) && result.Count > 0 && DamageOnly.IsMatch(result[^1]))
+                if (line.StartsWith("Drop Chance:", StringComparison.OrdinalIgnoreCase)
+                    && result.Count > 0
+                    && result[^1].StartsWith("Dropped by:", StringComparison.OrdinalIgnoreCase)
+                    && !result[^1].EndsWith(')'))
                 {
-                    // Some Wowhead tooltips put damage and speed in separate HTML rows.
-                    // Keep them together in the same copyable, aligned text row.
-                    result[^1] = AlignRight(result[^1], line, tooltipWidth);
+                    // "Dropped by: Name" + "Drop Chance: 3%" -> "Dropped by: Name (3%)"
+                    var chance = line["Drop Chance:".Length..].Trim();
+                    result[^1] = chance.Length == 0 ? result[^1] : $"{result[^1]} ({chance})";
                 }
                 else
                 {
                     result.Add(AlignTooltipColumns(line, tooltipWidth));
-                }
-            }
-        }
-
-        if (isItem)
-        {
-            // Wowhead can put sell price or other text between the loot source and
-            // its chance. Attach each percentage to the nearest preceding source.
-            for (var i = result.Count - 1; i >= 0; i--)
-            {
-                if (!result[i].StartsWith("Drop Chance:", StringComparison.OrdinalIgnoreCase)) continue;
-                var chance = result[i]["Drop Chance:".Length..].Trim();
-                if (chance.Length == 0) continue;
-
-                for (var source = i - 1; source >= 0; source--)
-                {
-                    if (!result[source].StartsWith("Dropped by:", StringComparison.OrdinalIgnoreCase)) continue;
-                    if (!result[source].EndsWith($"({chance})", StringComparison.Ordinal))
-                    {
-                        result[source] += $" ({chance})";
-                    }
-                    result.RemoveAt(i);
-                    break;
                 }
             }
         }

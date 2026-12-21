@@ -127,13 +127,6 @@ public class ModuleLoader
     {
         foreach (var module in modules)
         {
-            // Discord's Ready event can fire again after a reconnect. Re-running
-            // InitializeAsync would register the same MessageReceived handlers twice.
-            if (_modules.Contains(module))
-            {
-                continue;
-            }
-
             try
             {
                 await module.InitializeAsync(context);
