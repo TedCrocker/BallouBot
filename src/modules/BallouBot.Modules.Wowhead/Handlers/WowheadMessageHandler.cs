@@ -107,6 +107,7 @@ public class WowheadMessageHandler
             }
 
             var entities = await ResolveEntitiesAsync(_service, links, queries, _logger);
+            var postedUrlTooltip = false;
 
             foreach (var entity in entities)
             {
@@ -116,13 +117,35 @@ public class WowheadMessageHandler
                 {
                     if (await SendViaWebhookAsync(config.WebhookUrl, embed, entity))
                     {
+                        postedUrlTooltip |= links.Contains((entity.Type, entity.Id));
                         _logger.LogInformation("Wowhead: posted tooltip for '{Name}' ({Type}/{Id}) via webhook.", entity.Name, entity.Type, entity.Id);
                     }
                 }
                 else
                 {
                     await message.Channel.SendMessageAsync(embed: embed);
+                    postedUrlTooltip |= links.Contains((entity.Type, entity.Id));
                     _logger.LogInformation("Wowhead: posted tooltip for '{Name}' ({Type}/{Id}).", entity.Name, entity.Type, entity.Id);
+                }
+            }
+
+            // Discord adds its own Wowhead link preview to the user's message.
+            // Hide that preview once our tooltip has been posted, preserving other flags.
+            var currentFlags = message.Flags ?? MessageFlags.None;
+            if (postedUrlTooltip && !currentFlags.HasFlag(MessageFlags.SuppressEmbeds))
+            {
+                try
+                {
+                    // Editing through the channel permits flag-only edits to another
+                    // user's message when the bot has Manage Messages permission.
+                    await message.Channel.ModifyMessageAsync(message.Id,
+                        properties => properties.Flags = currentFlags | MessageFlags.SuppressEmbeds);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex,
+                        "Wowhead: could not suppress the link preview on message {MessageId}; check Manage Messages permission.",
+                        message.Id);
                 }
             }
         }
