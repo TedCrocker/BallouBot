@@ -21,6 +21,10 @@ public class WowheadService
     private const string EntityUrlTemplate = "https://www.wowhead.com/forever/{0}={1}";
     private const int DataEnv = 16;
 
+    private static readonly Regex WowheadPageUrl = new(
+        @"https?://(?:www\.)?wowhead\.com/(?:forever/)?(?<type>item|quest|npc|object|spell|zone|achievement|currency|faction)=(?<id>\d+)(?!\d)",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
     private static readonly Dictionary<string, string> SupportedEntityTypes =
         new(StringComparer.OrdinalIgnoreCase)
         {
@@ -113,6 +117,45 @@ public class WowheadService
         }
     }
 
+    /// <summary>
+    /// Looks up a specific Wowhead page without relying on ambiguous name search.
+    /// </summary>
+    public async Task<WowheadEntity?> LookupByIdAsync(string type, long id)
+    {
+        if (id <= 0 || !SupportedEntityTypes.Values.Contains(type, StringComparer.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        type = type.ToLowerInvariant();
+        try
+        {
+            var tooltip = await FetchTooltipAsync(type, id);
+            if (tooltip is null)
+            {
+                return null;
+            }
+
+            var icon = tooltip.Icon ?? string.Empty;
+            return new WowheadEntity
+            {
+                Type = type,
+                Id = id,
+                Name = string.IsNullOrWhiteSpace(tooltip.Name) ? $"{type} {id}" : tooltip.Name,
+                Quality = type == "item" && tooltip.Quality is >= 0 ? tooltip.Quality : null,
+                Icon = icon,
+                TooltipText = ConvertTooltipHtmlToText(tooltip.Tooltip ?? string.Empty),
+                Url = string.Format(EntityUrlTemplate, type, id),
+                IconUrl = icon.Length == 0 ? string.Empty : string.Format(IconUrlTemplate, icon)
+            };
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to look up Wowhead {Type}/{Id}.", type, id);
+            return null;
+        }
+    }
+
     private async Task<SearchResult?> SearchAsync(string query)
     {
         var url = $"{SearchEndpoint}?q={Uri.EscapeDataString(query)}";
@@ -168,6 +211,28 @@ public class WowheadService
         }
 
         return queries;
+    }
+
+    /// <summary>
+    /// Extracts direct Wowhead item/spell/etc. URLs from message text only.
+    /// </summary>
+    public static List<(string Type, long Id)> ExtractWowheadLinks(string? content)
+    {
+        var links = new List<(string Type, long Id)>();
+        if (string.IsNullOrWhiteSpace(content))
+        {
+            return links;
+        }
+
+        foreach (Match match in WowheadPageUrl.Matches(content))
+        {
+            if (long.TryParse(match.Groups["id"].Value, out var id) && id > 0)
+            {
+                links.Add((match.Groups["type"].Value.ToLowerInvariant(), id));
+            }
+        }
+
+        return links;
     }
 
     /// <summary>

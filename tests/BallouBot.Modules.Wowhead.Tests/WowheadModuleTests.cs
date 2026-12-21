@@ -192,6 +192,7 @@ public class WowheadEmbedTests
     {
         var entity = new WowheadEntity
         {
+            Type = "item",
             Name = "Looted Axe",
             TooltipText = "Looted Axe\nItem Level 24\nDropped by: Example Boss\n" +
                           "Drop Chance: 2.5%\nSell Price: 36s 29c"
@@ -203,6 +204,41 @@ public class WowheadEmbedTests
         await Assert.That(sourceRow).IsEqualTo("Dropped by: Example Boss (2.5%)");
         await Assert.That(description.Contains("Drop Chance")).IsFalse();
         await Assert.That(description.Contains("Sell Price: 36s 29c")).IsTrue();
+    }
+
+    [Test]
+    public async Task BuildEmbed_AttachesDropChanceAcrossSellPrice()
+    {
+        var entity = new WowheadEntity
+        {
+            Type = "item",
+            Name = "Looted Axe",
+            TooltipText = "Looted Axe\nItem Level 24\nDropped by: Example Boss\n" +
+                          "Sell Price: 36s 29c\nDrop Chance: 2.5%"
+        };
+
+        var description = WowheadMessageHandler.BuildEmbed(entity).Description!;
+
+        await Assert.That(description.Contains("Dropped by: Example Boss (2.5%)")).IsTrue();
+        await Assert.That(description.Contains("Drop Chance")).IsFalse();
+        await Assert.That(description.Contains("Sell Price: 36s 29c")).IsTrue();
+    }
+
+    [Test]
+    public async Task FormatTooltip_JoinsSplitDamageAndSpeedRows()
+    {
+        var entity = new WowheadEntity
+        {
+            Type = "item",
+            Name = "Test Sword",
+            TooltipText = "Test Sword\n10 - 20 Damage\nSpeed 2.60"
+        };
+
+        var lines = WowheadMessageHandler.FormatTooltipForDiscord(entity).Split('\n');
+
+        var row = lines.Single(line => line.Contains("Damage"));
+        await Assert.That(row.Contains("Speed 2.60")).IsTrue();
+        await Assert.That(lines.Count(line => line.Contains("Speed 2.60"))).IsEqualTo(1);
     }
 
     [Test]
