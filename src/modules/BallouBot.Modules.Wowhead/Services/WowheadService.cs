@@ -22,8 +22,14 @@ public class WowheadService
     private const int DataEnv = 16;
 
     private static readonly Regex WowheadPageUrl = new(
-        @"https?://(?:www\.)?wowhead\.com/(?:forever/)?(?<type>item|quest|npc|object|spell|zone|achievement|currency|faction)=(?<id>\d+)(?!\d)",
+        @"https?://(?:www\.)?wowhead\.com/(?:forever/)?(?<type>item|quest|npc|object|spell|zone|achievement|currency|faction)=(?<id>\d+)(?!\d)(?<rest>[^\s<>()\[\]]*)",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static readonly Regex RandomPropertyParam = new(
+        @"[?&]rand=(?<rand>-?\d+)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private const string RandomEnchantmentLine = "<Random enchantment>";
+    private const string SuffixSeparator = " of ";
 
     private static readonly Dictionary<string, string> SupportedEntityTypes =
         new(StringComparer.OrdinalIgnoreCase)
@@ -73,6 +79,18 @@ public class WowheadService
         try
         {
             var match = await SearchAsync(term);
+
+            // "Wizard's Hand of Shadow Wrath" is a random-enchantment roll of "Wizard's Hand";
+            // Wowhead's search only knows the base item.
+            if (match is null || !string.Equals(match.Name, term, StringComparison.OrdinalIgnoreCase))
+            {
+                var suffixed = await LookupRandomSuffixAsync(term);
+                if (suffixed is not null)
+                {
+                    return suffixed;
+                }
+            }
+
             if (match is null)
             {
                 return null;
@@ -120,7 +138,7 @@ public class WowheadService
     /// <summary>
     /// Looks up a specific Wowhead page without relying on ambiguous name search.
     /// </summary>
-    public async Task<WowheadEntity?> LookupByIdAsync(string type, long id)
+    public async Task<WowheadEntity?> LookupByIdAsync(string type, long id, int? randomPropertyId = null)
     {
         if (id <= 0 || !SupportedEntityTypes.Values.Contains(type, StringComparer.OrdinalIgnoreCase))
         {
@@ -128,9 +146,10 @@ public class WowheadService
         }
 
         type = type.ToLowerInvariant();
+        var rand = type == "item" && randomPropertyId is not null and not 0 ? randomPropertyId : null;
         try
         {
-            var tooltip = await FetchTooltipAsync(type, id);
+            var tooltip = await FetchTooltipAsync(type, id, rand);
             if (tooltip is null)
             {
                 return null;
@@ -141,11 +160,12 @@ public class WowheadService
             {
                 Type = type,
                 Id = id,
+                RandomPropertyId = rand,
                 Name = string.IsNullOrWhiteSpace(tooltip.Name) ? $"{type} {id}" : tooltip.Name,
                 Quality = type == "item" && tooltip.Quality is >= 0 ? tooltip.Quality : null,
                 Icon = icon,
                 TooltipText = ConvertTooltipHtmlToText(tooltip.Tooltip ?? string.Empty),
-                Url = string.Format(EntityUrlTemplate, type, id),
+                Url = string.Format(EntityUrlTemplate, type, id) + (rand is null ? string.Empty : $"?rand={rand}"),
                 IconUrl = icon.Length == 0 ? string.Empty : string.Format(IconUrlTemplate, icon)
             };
         }
@@ -154,6 +174,52 @@ public class WowheadService
             _logger.LogError(ex, "Failed to look up Wowhead {Type}/{Id}.", type, id);
             return null;
         }
+    }
+
+    /// <summary>
+    /// Resolves "Base Item of Suffix" to its base item when that item has a random enchantment.
+    /// The name alone doesn't say which roll (stat values) it is, so the tooltip names the suffix only.
+    /// </summary>
+    private async Task<WowheadEntity?> LookupRandomSuffixAsync(string term)
+    {
+        for (var i = term.LastIndexOf(SuffixSeparator, StringComparison.OrdinalIgnoreCase);
+             i > 0;
+             i = term.LastIndexOf(SuffixSeparator, i - 1, StringComparison.OrdinalIgnoreCase))
+        {
+            var baseName = term[..i].Trim();
+            var suffix = term[(i + 1)..].Trim();
+
+            var match = await SearchAsync(baseName);
+            if (match is null
+                || ToEntityType(match.TypeName) != "item"
+                || !string.Equals(match.Name, baseName, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var tooltip = await FetchTooltipAsync("item", match.Id);
+            var tooltipText = ConvertTooltipHtmlToText(tooltip?.Tooltip ?? string.Empty);
+            if (tooltip is null || !tooltipText.Contains(RandomEnchantmentLine, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var name = string.IsNullOrWhiteSpace(tooltip.Name) ? match.Name : tooltip.Name!;
+            var icon = string.IsNullOrEmpty(tooltip.Icon) ? match.Icon : tooltip.Icon;
+            return new WowheadEntity
+            {
+                Type = "item",
+                Id = match.Id,
+                Name = $"{name} {suffix}",
+                Quality = tooltip.Quality is >= 0 ? tooltip.Quality : match.Quality is >= 0 ? match.Quality : null,
+                Icon = icon ?? string.Empty,
+                TooltipText = tooltipText.Replace(RandomEnchantmentLine, $"<Random enchantment: {suffix}, stats vary>", StringComparison.OrdinalIgnoreCase),
+                Url = string.Format(EntityUrlTemplate, "item", match.Id),
+                IconUrl = string.IsNullOrEmpty(icon) ? string.Empty : string.Format(IconUrlTemplate, icon)
+            };
+        }
+
+        return null;
     }
 
     private async Task<SearchResult?> SearchAsync(string query)
@@ -176,9 +242,10 @@ public class WowheadService
             .FirstOrDefault();
     }
 
-    private async Task<TooltipResponse?> FetchTooltipAsync(string type, long id)
+    private async Task<TooltipResponse?> FetchTooltipAsync(string type, long id, int? randomPropertyId = null)
     {
-        var url = $"{string.Format(TooltipEndpoint, type, id)}?dataEnv={DataEnv}&locale=0";
+        var url = $"{string.Format(TooltipEndpoint, type, id)}?dataEnv={DataEnv}&locale=0"
+            + (randomPropertyId is null ? string.Empty : $"&rand={randomPropertyId}");
         using var response = await _httpClient.GetAsync(url);
 
         if (!response.IsSuccessStatusCode)
@@ -216,9 +283,9 @@ public class WowheadService
     /// <summary>
     /// Extracts direct Wowhead item/spell/etc. URLs from message text only.
     /// </summary>
-    public static List<(string Type, long Id)> ExtractWowheadLinks(string? content)
+    public static List<WowheadLink> ExtractWowheadLinks(string? content)
     {
-        var links = new List<(string Type, long Id)>();
+        var links = new List<WowheadLink>();
         if (string.IsNullOrWhiteSpace(content))
         {
             return links;
@@ -228,7 +295,11 @@ public class WowheadService
         {
             if (long.TryParse(match.Groups["id"].Value, out var id) && id > 0)
             {
-                links.Add((match.Groups["type"].Value.ToLowerInvariant(), id));
+                var rand = RandomPropertyParam.Match(match.Groups["rest"].Value);
+                links.Add(new WowheadLink(
+                    match.Groups["type"].Value.ToLowerInvariant(),
+                    id,
+                    rand.Success && int.TryParse(rand.Groups["rand"].Value, out var r) && r != 0 ? r : null));
             }
         }
 
