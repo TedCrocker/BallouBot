@@ -21,7 +21,7 @@ Log.Logger = new LoggerConfiguration()
 
 try
 {
-    Log.Information("Starting BallouBot...");
+    Log.Information("Starting {Build}...", BuildInfo.Description);
 
     var builder = Microsoft.Extensions.Hosting.Host.CreateApplicationBuilder(args);
 

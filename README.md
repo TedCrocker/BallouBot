@@ -10,9 +10,9 @@ A modular Discord bot built with **.NET 10**, **Discord.Net**, **EF Core (SQLite
 | Random Richard | `/richard` | DMs users about random famous Richards |
 | Gif | `/findgif` | Search GIFs (Tenor, Giphy, RedGifs) and post them |
 | Fact Check | `/factcheck` | AI-powered fact-checking of messages from watched users |
-| Help | `/balloubot help` | Lists all modules and commands |
+| Help | `/balloubot help`, `/version` | Lists all modules and commands; shows which build (commit) is running |
 | Error Notify | `/balloubot errornotify @user` | DMs admins when the bot hits errors |
-| Wowhead | `/wowhead` | Expands `[bracketed]` names into WoW: Forever tooltips |
+| Wowhead | `/wowhead` | Expands `[bracketed]` names and pasted Wowhead URLs into WoW: Forever tooltips |
 
 ---
 

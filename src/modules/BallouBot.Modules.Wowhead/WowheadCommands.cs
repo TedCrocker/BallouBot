@@ -37,11 +37,11 @@ public class WowheadCommands
         {
             var command = new SlashCommandBuilder()
                 .WithName("wowhead")
-                .WithDescription("Configure WoW: Forever link expansion for [bracketed] names.")
+                .WithDescription("Configure WoW: Forever tooltips for bracketed names and Wowhead URLs.")
                 .WithDefaultMemberPermissions(GuildPermission.ManageGuild)
                 .AddOption(new SlashCommandOptionBuilder()
                     .WithName("channel")
-                    .WithDescription("Set the channel to watch for [bracketed] lookups.")
+                    .WithDescription("Set the channel to watch for bracketed names and Wowhead URLs.")
                     .WithType(ApplicationCommandOptionType.SubCommand)
                     .AddOption("target", ApplicationCommandOptionType.Channel, "The channel to watch.", isRequired: true))
                 .AddOption(new SlashCommandOptionBuilder()
@@ -144,7 +144,7 @@ public class WowheadCommands
 
         await command.RespondAsync(
             $"✅ Wowhead link expansion will watch {textChannel.Mention}. " +
-            "Post messages containing `[Name]` for an item, quest, NPC, spell, or other entity.",
+            "Post `[Name]` or a Wowhead URL for an item, quest, NPC, spell, or other entity.",
             ephemeral: true);
     }
 

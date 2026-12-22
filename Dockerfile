@@ -36,4 +36,12 @@ RUN mkdir -p /app/data /app/logs
 ENV DOTNET_ENVIRONMENT=Production
 ENV ConnectionStrings__DefaultConnection="Data Source=/app/data/balloubot.db"
 
+# Build identity, shown in the startup log and by /version (set by the deploy workflow)
+ARG BALLOUBOT_COMMIT=""
+ARG BALLOUBOT_BUILD_DATE=""
+ARG BALLOUBOT_REPOSITORY=""
+ENV BALLOUBOT_COMMIT=$BALLOUBOT_COMMIT \
+    BALLOUBOT_BUILD_DATE=$BALLOUBOT_BUILD_DATE \
+    BALLOUBOT_REPOSITORY=$BALLOUBOT_REPOSITORY
+
 ENTRYPOINT ["dotnet", "BallouBot.Host.dll"]
