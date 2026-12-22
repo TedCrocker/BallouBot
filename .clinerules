@@ -43,6 +43,7 @@ BallouBot is a modular Discord bot built with **.NET 10**, **Discord.Net 3.20.2*
 
 ### Tools
 - `tools/BallouBot.Tools.WowheadPreview/` — console app that renders Wowhead tooltip embeds to an HTML file (offline `samples/*.json` or `--live "name"`) using the module's real `BuildEmbed`. The Wowhead module exposes internals to it via `InternalsVisibleTo`. Not part of the Docker build.
+- `tools/RandomEnchantData/generate.py` — regenerates the Wowhead module's embedded `Data/random-enchants.json` (which random enchantments each Classic item can roll) from CMaNGOS classic-db (GPL-3.0) and Classic client tables on wago.tools.
 
 ## Conventions
 - Always use **scoped DbContext** from event handlers (`using var scope = context.Services.CreateScope()`)

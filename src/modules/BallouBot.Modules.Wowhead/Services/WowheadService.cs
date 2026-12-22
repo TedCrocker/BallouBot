@@ -45,10 +45,13 @@ public class WowheadService
             ["Faction"] = "faction",
         };
 
-    public WowheadService(HttpClient httpClient, ILogger<WowheadService> logger)
+    private readonly RandomEnchantCatalog _randomEnchants;
+
+    public WowheadService(HttpClient httpClient, ILogger<WowheadService> logger, RandomEnchantCatalog? randomEnchants = null)
     {
         _httpClient = httpClient;
         _logger = logger;
+        _randomEnchants = randomEnchants ?? RandomEnchantCatalog.Default;
     }
 
     /// <summary>
@@ -178,7 +181,8 @@ public class WowheadService
 
     /// <summary>
     /// Resolves "Base Item of Suffix" to its base item when that item has a random enchantment.
-    /// The name alone doesn't say which roll (stat values) it is, so the tooltip names the suffix only.
+    /// If the item can roll that suffix only one way, returns that exact roll; otherwise the
+    /// tooltip shows the suffix's stat range (or "stats vary" for items not in the catalog).
     /// </summary>
     private async Task<WowheadEntity?> LookupRandomSuffixAsync(string term)
     {
@@ -204,6 +208,23 @@ public class WowheadService
                 continue;
             }
 
+            var rolls = _randomEnchants.GetRolls(match.Id, suffix);
+            if (rolls.Count == 1)
+            {
+                var exact = await LookupByIdAsync("item", match.Id, rolls[0].Id);
+                if (exact is not null)
+                {
+                    exact.Quality ??= match.Quality is >= 0 ? match.Quality : null;
+                    return exact;
+                }
+            }
+
+            if (rolls.Count > 0)
+            {
+                suffix = rolls[0].Suffix;
+            }
+
+            var detail = rolls.Count > 1 ? $"{suffix}: {RandomEnchantCatalog.DescribeRange(rolls)}" : $"{suffix}, stats vary";
             var name = string.IsNullOrWhiteSpace(tooltip.Name) ? match.Name : tooltip.Name!;
             var icon = string.IsNullOrEmpty(tooltip.Icon) ? match.Icon : tooltip.Icon;
             return new WowheadEntity
@@ -213,7 +234,7 @@ public class WowheadService
                 Name = $"{name} {suffix}",
                 Quality = tooltip.Quality is >= 0 ? tooltip.Quality : match.Quality is >= 0 ? match.Quality : null,
                 Icon = icon ?? string.Empty,
-                TooltipText = tooltipText.Replace(RandomEnchantmentLine, $"<Random enchantment: {suffix}, stats vary>", StringComparison.OrdinalIgnoreCase),
+                TooltipText = tooltipText.Replace(RandomEnchantmentLine, $"<Random enchantment: {detail}>", StringComparison.OrdinalIgnoreCase),
                 Url = string.Format(EntityUrlTemplate, "item", match.Id),
                 IconUrl = string.IsNullOrEmpty(icon) ? string.Empty : string.Format(IconUrlTemplate, icon)
             };
