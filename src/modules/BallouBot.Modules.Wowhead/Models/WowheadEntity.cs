@@ -16,6 +16,11 @@ public class WowheadEntity
     public long Id { get; set; }
 
     /// <summary>
+    /// Gets or sets the item's random-enchantment ID (Wowhead <c>?rand=</c>), when a specific roll was requested.
+    /// </summary>
+    public int? RandomPropertyId { get; set; }
+
+    /// <summary>
     /// Gets or sets the display name of the entity.
     /// </summary>
     public string Name { get; set; } = string.Empty;

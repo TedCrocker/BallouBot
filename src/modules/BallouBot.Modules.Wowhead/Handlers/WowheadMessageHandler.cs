@@ -117,14 +117,14 @@ public class WowheadMessageHandler
                 {
                     if (await SendViaWebhookAsync(config.WebhookUrl, embed, entity))
                     {
-                        postedUrlTooltip |= links.Contains((entity.Type, entity.Id));
+                        postedUrlTooltip |= IsFromLink(entity, links);
                         _logger.LogInformation("Wowhead: posted tooltip for '{Name}' ({Type}/{Id}) via webhook.", entity.Name, entity.Type, entity.Id);
                     }
                 }
                 else
                 {
                     await message.Channel.SendMessageAsync(embed: embed);
-                    postedUrlTooltip |= links.Contains((entity.Type, entity.Id));
+                    postedUrlTooltip |= IsFromLink(entity, links);
                     _logger.LogInformation("Wowhead: posted tooltip for '{Name}' ({Type}/{Id}).", entity.Name, entity.Type, entity.Id);
                 }
             }
@@ -156,25 +156,25 @@ public class WowheadMessageHandler
     }
 
     internal static async Task<List<WowheadEntity>> ResolveEntitiesAsync(
-        WowheadService service, IEnumerable<(string Type, long Id)> links, IEnumerable<string> queries, ILogger? logger = null)
+        WowheadService service, IEnumerable<WowheadLink> links, IEnumerable<string> queries, ILogger? logger = null)
     {
         var entities = new List<WowheadEntity>();
-        var seen = new HashSet<(string Type, long Id)>();
+        var seen = new HashSet<(string Type, long Id, int? Rand)>();
         var linkedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         // Direct URLs identify the exact item/spell and take precedence over
         // a bracketed name in the same message (including Markdown links).
-        foreach (var (type, id) in links.Distinct())
+        foreach (var (type, id, rand) in links.Distinct())
         {
             if (entities.Count >= MaxLookupsPerMessage) break;
-            var entity = await service.LookupByIdAsync(type, id);
+            var entity = await service.LookupByIdAsync(type, id, rand);
             if (entity is null)
             {
                 logger?.LogInformation("Wowhead: no match found for {Type}={Id}.", type, id);
                 continue;
             }
 
-            if (!seen.Add((entity.Type, entity.Id))) continue;
+            if (!seen.Add((entity.Type, entity.Id, entity.RandomPropertyId))) continue;
             entities.Add(entity);
             linkedNames.Add(entity.Name);
         }
@@ -190,11 +190,14 @@ public class WowheadMessageHandler
                 continue;
             }
 
-            if (seen.Add((entity.Type, entity.Id))) entities.Add(entity);
+            if (seen.Add((entity.Type, entity.Id, entity.RandomPropertyId))) entities.Add(entity);
         }
 
         return entities;
     }
+
+    private static bool IsFromLink(WowheadEntity entity, IEnumerable<WowheadLink> links) =>
+        links.Any(l => l.Type == entity.Type && l.Id == entity.Id);
 
     /// <summary>
     /// Sends a tooltip embed via a Discord webhook. Used for channels linked to WoW guild chat,

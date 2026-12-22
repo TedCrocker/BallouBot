@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using BallouBot.Modules.Wowhead.Handlers;
+using BallouBot.Modules.Wowhead.Models;
 using BallouBot.Modules.Wowhead.Services;
 using Microsoft.Extensions.Logging;
 using Moq;
@@ -259,9 +260,9 @@ public class WowheadServiceTests
             "http://wowhead.com/quest=5441 or [x](https://WWW.WOWHEAD.COM/SPELL=1326550?y=1)");
 
         await Assert.That(links.Count).IsEqualTo(3);
-        await Assert.That(links[0]).IsEqualTo(("item", 19019L));
-        await Assert.That(links[1]).IsEqualTo(("quest", 5441L));
-        await Assert.That(links[2]).IsEqualTo(("spell", 1326550L));
+        await Assert.That(links[0]).IsEqualTo(new WowheadLink("item", 19019));
+        await Assert.That(links[1]).IsEqualTo(new WowheadLink("quest", 5441));
+        await Assert.That(links[2]).IsEqualTo(new WowheadLink("spell", 1326550));
     }
 
     [Test]
@@ -300,7 +301,7 @@ public class WowheadServiceTests
 
         var entities = await WowheadMessageHandler.ResolveEntitiesAsync(
             service,
-            [("item", 19019L), ("item", 19019L)],
+            [new WowheadLink("item", 19019), new WowheadLink("item", 19019)],
             ["Thunderfury, Blessed Blade of the Windseeker", "Thunderfury"]);
 
         await Assert.That(entities.Count).IsEqualTo(1);
@@ -314,10 +315,76 @@ public class WowheadServiceTests
 
         var entities = await WowheadMessageHandler.ResolveEntitiesAsync(
             service,
-            [("item", 19019L), ("quest", 5441L), ("npc", 448L), ("spell", 1326550L)],
+            [new WowheadLink("item", 19019), new WowheadLink("quest", 5441), new WowheadLink("npc", 448), new WowheadLink("spell", 1326550)],
             ["Thunderfury"]);
 
         await Assert.That(entities.Count).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task ExtractWowheadLinks_ReadsRandomEnchantmentId()
+    {
+        var links = WowheadService.ExtractWowheadLinks(
+            "https://www.wowhead.com/forever/item=15280/wizards-hand?rand=1882 and " +
+            "<https://www.wowhead.com/item=15280?foo=1&rand=-7> and https://www.wowhead.com/item=15280?rand=0");
+
+        await Assert.That(links[0]).IsEqualTo(new WowheadLink("item", 15280, 1882));
+        await Assert.That(links[1]).IsEqualTo(new WowheadLink("item", 15280, -7));
+        await Assert.That(links[2]).IsEqualTo(new WowheadLink("item", 15280));
+    }
+
+    [Test]
+    public async Task LookupByIdAsync_RequestsRandomEnchantmentRoll()
+    {
+        var handler = new RoutingHandler();
+        handler.Tooltips["item/15280?rand=1882"] = """{"name":"Wizard's Hand of Fiery Wrath","quality":2,"tooltip":"<b>Wizard's Hand of Fiery Wrath</b><br>+11 Fire Spell Damage"}""";
+
+        var entity = await CreateService(handler).LookupByIdAsync("item", 15280, 1882);
+
+        await Assert.That(entity).IsNotNull();
+        await Assert.That(entity!.Name).IsEqualTo("Wizard's Hand of Fiery Wrath");
+        await Assert.That(entity.RandomPropertyId).IsEqualTo(1882);
+        await Assert.That(entity.TooltipText).Contains("+11 Fire Spell Damage");
+        await Assert.That(entity.Url).IsEqualTo("https://www.wowhead.com/forever/item=15280?rand=1882");
+    }
+
+    [Test]
+    public async Task LookupAsync_ResolvesRandomSuffixNameToBaseItem()
+    {
+        var handler = new RoutingHandler();
+        handler.Searches["Wizard's Hand"] = """{"results":[{"id":15280,"name":"Wizard's Hand","typeName":"Item","icon":"inv_wand_07","quality":2}]}""";
+        handler.Tooltips["item/15280"] = """{"name":"Wizard's Hand","quality":2,"tooltip":"<b>Wizard's Hand</b><br>Wand<br><span>&lt;Random enchantment&gt;</span><br>Requires Level 48"}""";
+
+        var entity = await CreateService(handler).LookupAsync("Wizard's Hand of Shadow Wrath");
+
+        await Assert.That(entity).IsNotNull();
+        await Assert.That(entity!.Id).IsEqualTo(15280);
+        await Assert.That(entity.Name).IsEqualTo("Wizard's Hand of Shadow Wrath");
+        await Assert.That(entity.TooltipText).Contains("<Random enchantment: of Shadow Wrath, stats vary>");
+        await Assert.That(entity.Url).IsEqualTo("https://www.wowhead.com/forever/item=15280");
+    }
+
+    [Test]
+    public async Task LookupAsync_IgnoresSuffixWhenBaseItemHasNoRandomEnchantment()
+    {
+        var handler = new RoutingHandler();
+        handler.Searches["Wizard's Hand"] = """{"results":[{"id":15280,"name":"Wizard's Hand","typeName":"Item"}]}""";
+        handler.Tooltips["item/15280"] = """{"name":"Wizard's Hand","tooltip":"<b>Wizard's Hand</b><br>Wand"}""";
+
+        await Assert.That(await CreateService(handler).LookupAsync("Wizard's Hand of Shadow Wrath")).IsNull();
+    }
+
+    [Test]
+    public async Task LookupAsync_PrefersExactNameContainingOf()
+    {
+        var handler = new RoutingHandler();
+        handler.Searches["Hand of Ragnaros"] = """{"results":[{"id":17182,"name":"Hand of Ragnaros","typeName":"Item","quality":5}]}""";
+        handler.Tooltips["item/17182"] = """{"name":"Hand of Ragnaros","quality":5,"tooltip":"<b>Hand of Ragnaros</b>"}""";
+
+        var entity = await CreateService(handler).LookupAsync("Hand of Ragnaros");
+
+        await Assert.That(entity!.Id).IsEqualTo(17182);
+        await Assert.That(handler.SearchedTerms).IsEquivalentTo(new[] { "Hand of Ragnaros" });
     }
 
     private static WowheadService CreateService(HttpMessageHandler handler)
@@ -368,6 +435,40 @@ public class WowheadServiceTests
             {
                 Content = new StringContent(json, Encoding.UTF8, "application/json")
             });
+        }
+    }
+
+    /// <summary>
+    /// Answers searches by exact query and tooltips by "type/id" (plus "?rand=N").
+    /// </summary>
+    private sealed class RoutingHandler : HttpMessageHandler
+    {
+        public Dictionary<string, string> Searches { get; } = new();
+        public Dictionary<string, string> Tooltips { get; } = new();
+        public List<string> SearchedTerms { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var uri = request.RequestUri!;
+            var query = System.Web.HttpUtility.ParseQueryString(uri.Query);
+            string? json;
+
+            if (uri.AbsolutePath.Contains("suggestions-template"))
+            {
+                var term = query["q"] ?? string.Empty;
+                SearchedTerms.Add(term);
+                json = Searches.GetValueOrDefault(term, """{"results":[]}""");
+            }
+            else
+            {
+                var key = uri.AbsolutePath[(uri.AbsolutePath.IndexOf("/tooltip/", StringComparison.Ordinal) + 9)..];
+                if (query["rand"] is { } rand) key += $"?rand={rand}";
+                json = Tooltips.GetValueOrDefault(key);
+            }
+
+            return Task.FromResult(json is null
+                ? new HttpResponseMessage(HttpStatusCode.NotFound)
+                : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") });
         }
     }
 }
