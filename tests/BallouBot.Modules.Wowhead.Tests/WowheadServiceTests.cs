@@ -387,11 +387,81 @@ public class WowheadServiceTests
         await Assert.That(handler.SearchedTerms).IsEquivalentTo(new[] { "Hand of Ragnaros" });
     }
 
-    private static WowheadService CreateService(HttpMessageHandler handler)
+    private static WowheadService CreateService(HttpMessageHandler handler, RandomEnchantCatalog? catalog = null)
     {
         var httpClient = new HttpClient(handler);
         var logger = new Mock<ILogger<WowheadService>>();
-        return new WowheadService(httpClient, logger.Object);
+        return new WowheadService(httpClient, logger.Object, catalog ?? RandomEnchantCatalog.Empty);
+    }
+
+    private const string WizardsHandSearch = """{"results":[{"id":15280,"name":"Wizard's Hand","typeName":"Item","icon":"inv_wand_07","quality":2}]}""";
+    private const string WizardsHandTooltip = """{"name":"Wizard's Hand","quality":2,"tooltip":"<b>Wizard's Hand</b><br>Wand<br><span>&lt;Random enchantment&gt;</span><br>Requires Level 48"}""";
+
+    private static readonly RandomEnchantCatalog TestCatalog = RandomEnchantCatalog.Parse("""
+        {"items":{"15280":5289},
+         "groups":{"5289":[[1843,1.5],[1878,2.0],[1882,2.0],[1886,1.0],[600,1.0]]},
+         "rolls":{"1843":["of Shadow Wrath",["+10 Shadow Spell Damage"]],
+                  "1878":["of Fiery Wrath",["+6 Fire Spell Damage"]],
+                  "1882":["of Fiery Wrath",["+11 Fire Spell Damage"]],
+                  "1886":["of Fiery Wrath",["+17 Fire Spell Damage"]],
+                  "600":["of the Monkey",["+8 Agility","+8 Stamina"]]}}
+        """);
+
+    [Test]
+    public async Task LookupAsync_PostsExactItemWhenSuffixHasOneRoll()
+    {
+        var handler = new RoutingHandler();
+        handler.Searches["Wizard's Hand"] = WizardsHandSearch;
+        handler.Tooltips["item/15280"] = WizardsHandTooltip;
+        handler.Tooltips["item/15280?rand=1843"] = """{"name":"Wizard's Hand of Shadow Wrath","tooltip":"<b>Wizard's Hand of Shadow Wrath</b><br>+10 Shadow Spell Damage"}""";
+
+        var entity = await CreateService(handler, TestCatalog).LookupAsync("wizard's hand of shadow wrath");
+
+        await Assert.That(entity).IsNotNull();
+        await Assert.That(entity!.Name).IsEqualTo("Wizard's Hand of Shadow Wrath");
+        await Assert.That(entity.RandomPropertyId).IsEqualTo(1843);
+        await Assert.That(entity.Quality).IsEqualTo(2);
+        await Assert.That(entity.TooltipText).Contains("+10 Shadow Spell Damage");
+        await Assert.That(entity.Url).IsEqualTo("https://www.wowhead.com/forever/item=15280?rand=1843");
+    }
+
+    [Test]
+    public async Task LookupAsync_ShowsStatRangeWhenSuffixHasSeveralRolls()
+    {
+        var handler = new RoutingHandler();
+        handler.Searches["Wizard's Hand"] = WizardsHandSearch;
+        handler.Tooltips["item/15280"] = WizardsHandTooltip;
+
+        var entity = await CreateService(handler, TestCatalog).LookupAsync("Wizard's Hand of fiery wrath");
+
+        await Assert.That(entity).IsNotNull();
+        await Assert.That(entity!.Name).IsEqualTo("Wizard's Hand of Fiery Wrath");
+        await Assert.That(entity.RandomPropertyId).IsNull();
+        await Assert.That(entity.TooltipText).Contains("<Random enchantment: of Fiery Wrath: +6–17 Fire Spell Damage>");
+    }
+
+    [Test]
+    public async Task RandomEnchantCatalog_DescribesRangesPerStat()
+    {
+        RandomEnchantRoll Roll(params string[] stats) => new(1, 1, "of X", stats);
+
+        await Assert.That(RandomEnchantCatalog.DescribeRange([Roll("+8 Agility", "+8 Stamina"), Roll("+12 Agility", "+11 Stamina")]))
+            .IsEqualTo("+8–12 Agility, +8–11 Stamina");
+        await Assert.That(RandomEnchantCatalog.DescribeRange([Roll("+1% Block"), Roll("+4% Block")])).IsEqualTo("+1–4% Block");
+        await Assert.That(RandomEnchantCatalog.DescribeRange([Roll("Mace Skill +2"), Roll("Mace Skill +6")])).IsEqualTo("Mace Skill +2–6");
+        await Assert.That(RandomEnchantCatalog.DescribeRange([Roll("+10 Shadow Spell Damage")])).IsEqualTo("+10 Shadow Spell Damage");
+    }
+
+    [Test]
+    public async Task RandomEnchantCatalog_EmbeddedDataKnowsWizardsHand()
+    {
+        var rolls = RandomEnchantCatalog.Default.GetRolls(15280, "of Shadow Wrath");
+
+        await Assert.That(rolls.Count).IsEqualTo(1);
+        await Assert.That(rolls[0].Id).IsEqualTo(1843);
+        await Assert.That(rolls[0].Stats).IsEquivalentTo(new[] { "+10 Shadow Spell Damage" });
+        await Assert.That(RandomEnchantCatalog.Default.GetRolls(15280, "of the Bear").Count).IsEqualTo(0);
+        await Assert.That(RandomEnchantCatalog.Default.GetRolls(19019, "of Shadow Wrath").Count).IsEqualTo(0);
     }
 
     private sealed class StubHttpMessageHandler : HttpMessageHandler
@@ -443,7 +513,7 @@ public class WowheadServiceTests
     /// </summary>
     private sealed class RoutingHandler : HttpMessageHandler
     {
-        public Dictionary<string, string> Searches { get; } = new();
+        public Dictionary<string, string> Searches { get; } = new(StringComparer.OrdinalIgnoreCase);
         public Dictionary<string, string> Tooltips { get; } = new();
         public List<string> SearchedTerms { get; } = [];
 

@@ -155,6 +155,8 @@ Then have the watched user post a factual claim in the monitored channel; the bo
 ```
 Then post a message like `Anyone have [Thunderfury, Blessed Blade of the Windseeker]?` in the configured channel to see the tooltip expansion.
 
+Random-enchantment items work by name, e.g. `[Wizard's Hand of Shadow Wrath]`: if the item can roll that suffix only one way the exact item is shown, otherwise its stat range (e.g. `+10–19 Fire Spell Damage`). A pasted Wowhead URL with `?rand=` shows that exact roll. The item/roll table is `src/modules/BallouBot.Modules.Wowhead/Data/random-enchants.json`; regenerate it with `python3 -I tools/RandomEnchantData/generate.py`.
+
 #### Previewing Wowhead tooltips without Discord
 
 `tools/BallouBot.Tools.WowheadPreview` runs the bot's real tooltip formatting and renders the embed as an HTML page that mimics Discord's look (quality colour border, icon, coloured ANSI text). No bot token needed.

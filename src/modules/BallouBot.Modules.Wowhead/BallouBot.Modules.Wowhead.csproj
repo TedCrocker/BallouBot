@@ -13,6 +13,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="Data\random-enchants.json" LogicalName="BallouBot.Modules.Wowhead.random-enchants.json" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="Discord.Net" Version="3.20.2" />
     <PackageReference Include="Discord.Net.Webhook" Version="3.20.2" />
     <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.16" />
